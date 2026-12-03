@@ -122,7 +122,7 @@ export function CoopBarcodeModal({
     if (!qrDataUrl || !lobby) return;
     const link = document.createElement('a');
     link.href = qrDataUrl;
-    link.download = `undangan-lentera-pustaka-${lobby.roomCode}.png`;
+    link.download = `undangan-rumah-buku-${lobby.roomCode}.png`;
     link.click();
   };
 

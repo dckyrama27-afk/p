@@ -64,7 +64,7 @@ export function GameHudTop({
         {/* Zone 1: Brand + Day/Night Clock + Shift Timer */}
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <span className="font-display text-base sm:text-xl font-bold text-[#1e3a2f] whitespace-nowrap shrink-0">
-            Lentera Pustaka
+            Rumah Buku
           </span>
           <span aria-hidden="true" className="text-stone-400">
             ·

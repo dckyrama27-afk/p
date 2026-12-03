@@ -366,7 +366,7 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, '0.0.0.0', () => {
-    console.log(`Lentera Pustaka server listening on http://0.0.0.0:${port}`);
+    console.log(`Rumah Buku server listening on http://0.0.0.0:${port}`);
   });
 }
 

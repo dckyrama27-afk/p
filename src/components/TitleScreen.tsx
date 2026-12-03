@@ -72,7 +72,7 @@ export function TitleScreen({
       <header className="w-full border-b-2 border-[#2e1c14] bg-[#faf5ea]">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
           <span className="font-display text-2xl font-bold tracking-tight text-[#1e3a2f] whitespace-nowrap shrink-0">
-            Lentera Pustaka
+            Rumah Buku
           </span>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-700">
@@ -104,21 +104,10 @@ export function TitleScreen({
       <main className="max-w-6xl w-full mx-auto px-6 py-8 flex-1 flex flex-col justify-center gap-8">
         <section id="mode-bermain" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           <div className="lg:col-span-7 flex flex-col justify-center gap-5">
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#854d0e]">
-                <span>Diorama 2.5D Realis</span>
-                <span aria-hidden="true">·</span>
-                <span>Siklus Pagi hingga Malam</span>
-                <span aria-hidden="true">·</span>
-                <span>Solo &amp; Co-op Barcode</span>
-              </div>
+            <div>
               <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#1c1917] leading-[1.08]">
                 Kelola Perpustakaan dari Pagi hingga Jaga Malam.
               </h1>
-              <p className="text-sm sm:text-base text-stone-700 leading-relaxed max-w-xl">
-                Bermain sebagai Rama (Helio) atau Nona (Lune), atau berdua lewat undangan QR Barcode.
-                Pagi dibuka dengan tenang sebelum keramaian siang dan pencuri di waktu malam.
-              </p>
             </div>
 
             {/* Character & Difficulty Controls */}
