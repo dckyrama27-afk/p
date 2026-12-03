@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import QRCode from 'qrcode';
 import {Camera, Check, Copy, Download, QrCode, Users, X} from 'lucide-react';
 import {CHARACTER_PROFILES, DIFFICULTY_CONFIG} from '../game/constants';
@@ -10,18 +10,72 @@ interface CoopBarcodeModalProps {
   lobby: RoomLobbyState | null;
   playerSlot: PlayerSlotId | null;
   wsConnected: boolean;
+  transportMode: 'websocket' | 'broadcast';
   errorMsg: string | null;
   preferredCharacter: CharacterId;
   preferredDifficulty: Difficulty;
-  onCreateRoom: () => void;
-  onJoinRoom: (code: string) => void;
+  onCreateRoom: () => Promise<void> | void;
+  onJoinRoom: (code: string) => Promise<void> | void;
   onUpdateLobbyConfig: (cfg: {difficulty?: Difficulty; characterId?: CharacterId}) => void;
   onStartCoop: () => void;
   onClose: () => void;
 }
 
+function SyncQrSvg({value}: {value: string}) {
+  const matrix = useMemo(() => {
+    if (!value) return null;
+    try {
+      const qr = QRCode.create(value, {errorCorrectionLevel: 'M'});
+      const size = qr.modules.size;
+      const rects: Array<{x: number; y: number}> = [];
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (qr.modules.get(r, c)) {
+            rects.push({x: c, y: r});
+          }
+        }
+      }
+      return {size, rects};
+    } catch {
+      return null;
+    }
+  }, [value]);
+
+  if (!matrix) {
+    return (
+      <div className="w-44 h-44 bg-stone-100 flex items-center justify-center text-xs text-stone-500 rounded-lg border-2 border-stone-200">
+        Menyiapkan Barcode...
+      </div>
+    );
+  }
+
+  const margin = 2;
+  const total = matrix.size + margin * 2;
+
+  return (
+    <svg
+      viewBox={`0 0 ${total} ${total}`}
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label={`QR Barcode undangan untuk ${value}`}
+      className="w-44 h-44 border-2 border-stone-200 rounded-lg bg-white p-1"
+    >
+      <rect width={total} height={total} fill="#ffffff" />
+      {matrix.rects.map((pt, i) => (
+        <rect
+          key={i}
+          x={pt.x + margin}
+          y={pt.y + margin}
+          width={1}
+          height={1}
+          fill="#1c120d"
+        />
+      ))}
+    </svg>
+  );
+}
+
 function VisualLinearBarcode({code}: {code: string}) {
-  // Deterministic visual Code-128 style bar pattern for the room code
   const bars: number[] = [];
   for (let i = 0; i < code.length; i++) {
     const ch = code.charCodeAt(i);
@@ -31,16 +85,10 @@ function VisualLinearBarcode({code}: {code: string}) {
     <div className="flex flex-col items-center gap-1 pt-1">
       <div className="flex items-stretch h-8 gap-[2px] px-3 py-1 bg-white border border-stone-300 rounded">
         {bars.map((w, idx) => (
-          <span
-            key={idx}
-            className="bg-stone-900 block"
-            style={{width: `${w * 2}px`}}
-          />
+          <span key={idx} className="bg-stone-900 block" style={{width: `${w * 2}px`}} />
         ))}
       </div>
-      <span className="font-mono text-xs font-bold tracking-[0.25em] text-stone-800">
-        {code}
-      </span>
+      <span className="font-mono text-xs font-bold tracking-[0.25em] text-stone-800">{code}</span>
     </div>
   );
 }
@@ -50,6 +98,7 @@ export function CoopBarcodeModal({
   lobby,
   playerSlot,
   wsConnected,
+  transportMode,
   errorMsg,
   preferredCharacter,
   preferredDifficulty,
@@ -61,35 +110,15 @@ export function CoopBarcodeModal({
 }: CoopBarcodeModalProps) {
   const [tab, setTab] = useState<'host' | 'join'>('host');
   const [joinCode, setJoinCode] = useState('');
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerError, setScannerError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const inviteUrl = lobby
-    ? `${window.location.origin}/?room=${lobby.roomCode}`
-    : '';
+  const inviteUrl = lobby ? `${window.location.origin}/?room=${lobby.roomCode}` : '';
 
-  useEffect(() => {
-    if (!lobby?.roomCode) {
-      setQrDataUrl('');
-      return;
-    }
-    QRCode.toDataURL(inviteUrl, {
-      width: 240,
-      margin: 2,
-      color: {
-        dark: '#1c120d',
-        light: '#ffffff',
-      },
-    })
-      .then((url) => setQrDataUrl(url))
-      .catch(() => setQrDataUrl(''));
-  }, [lobby?.roomCode, inviteUrl]);
-
-  // Stop camera stream on close/unmount
   useEffect(() => {
     if (!open || !scannerOpen) {
       if (streamRef.current) {
@@ -102,6 +131,9 @@ export function CoopBarcodeModal({
   useEffect(() => {
     if (lobby && playerSlot === 'p2') {
       setTab('host');
+    }
+    if (lobby) {
+      setCreating(false);
     }
   }, [lobby, playerSlot]);
 
@@ -119,11 +151,43 @@ export function CoopBarcodeModal({
   };
 
   const handleDownloadBarcode = () => {
-    if (!qrDataUrl || !lobby) return;
-    const link = document.createElement('a');
-    link.href = qrDataUrl;
-    link.download = `undangan-rumah-buku-${lobby.roomCode}.png`;
-    link.click();
+    if (!inviteUrl || !lobby) return;
+    try {
+      const qr = QRCode.create(inviteUrl, {errorCorrectionLevel: 'M'});
+      const size = qr.modules.size;
+      const scale = 8;
+      const pad = 16;
+      const canvas = document.createElement('canvas');
+      canvas.width = size * scale + pad * 2;
+      canvas.height = size * scale + pad * 2;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#1c120d';
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (qr.modules.get(r, c)) {
+            ctx.fillRect(pad + c * scale, pad + r * scale, scale, scale);
+          }
+        }
+      }
+      const link = document.createElement('a');
+      link.href = canvas.toDataURL('image/png');
+      link.download = `undangan-rumah-buku-${lobby.roomCode}.png`;
+      link.click();
+    } catch {
+      // Ignore canvas error
+    }
+  };
+
+  const handleCreateClick = async () => {
+    setCreating(true);
+    try {
+      await onCreateRoom();
+    } finally {
+      setCreating(false);
+    }
   };
 
   const handleStartCameraScan = async () => {
@@ -198,7 +262,7 @@ export function CoopBarcodeModal({
                 Main Berdua · Undangan Barcode
               </h2>
               <p className="text-xs text-stone-600">
-                Scan QR Barcode dari HP/perangkat kedua atau bagikan tautan ruangan untuk bekerja sama.
+                Scan QR Barcode dari perangkat kedua atau bagikan tautan ruangan untuk bekerja sama.
               </p>
             </div>
           </div>
@@ -258,15 +322,16 @@ export function CoopBarcodeModal({
               </div>
             </div>
             <p className="text-sm text-stone-600 max-w-md mx-auto">
-              Buat ruangan online untuk mendapatkan QR Barcode dan kode ruangan yang bisa langsung
-              dipindai temanmu.
+              Buat ruangan untuk mendapatkan QR Barcode dan kode ruangan yang dapat dipindai
+              temanmu.
             </p>
             <button
               type="button"
-              onClick={onCreateRoom}
-              className="px-6 py-3 rounded-lg bg-[#1e3a2f] text-white text-sm font-bold pixel-btn cursor-pointer"
+              disabled={creating}
+              onClick={handleCreateClick}
+              className="px-6 py-3 rounded-lg bg-[#1e3a2f] disabled:bg-stone-500 text-white text-sm font-bold pixel-btn cursor-pointer"
             >
-              Buat Barcode Undangan Sekarang
+              {creating ? 'Membuat Barcode...' : 'Buat Barcode Undangan Sekarang'}
             </button>
           </div>
         )}
@@ -285,7 +350,7 @@ export function CoopBarcodeModal({
                   maxLength={8}
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="Contoh: LP482K"
+                  placeholder="Contoh: RB482K"
                   className="flex-1 px-3.5 py-2.5 rounded-lg border-2 border-stone-300 font-mono text-base font-bold tracking-widest uppercase focus:outline-none focus:border-[#1e3a2f]"
                 />
                 <button
@@ -329,20 +394,9 @@ export function CoopBarcodeModal({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
             {/* Left: Scannable Barcode Invite Card */}
             <div className="md:col-span-5 bg-white border-2 border-[#2e1c14] rounded-xl p-4 flex flex-col items-center gap-3 text-center">
-              <div className="text-xs font-bold text-[#1e3a2f]">
-                Scan QR Barcode Undangan
-              </div>
-              {qrDataUrl ? (
-                <img
-                  src={qrDataUrl}
-                  alt={`QR Barcode undangan ruangan ${lobby.roomCode}`}
-                  className="w-44 h-44 border-2 border-stone-200 rounded-lg p-1 bg-white"
-                />
-              ) : (
-                <div className="w-44 h-44 bg-stone-100 flex items-center justify-center text-xs text-stone-500 rounded-lg">
-                  Menyiapkan Barcode...
-                </div>
-              )}
+              <div className="text-xs font-bold text-[#1e3a2f]">Scan QR Barcode Undangan</div>
+
+              <SyncQrSvg value={inviteUrl} />
 
               <VisualLinearBarcode code={lobby.roomCode} />
 
@@ -352,7 +406,11 @@ export function CoopBarcodeModal({
                   onClick={handleCopyInvite}
                   className="flex-1 py-2 px-2.5 rounded-md bg-stone-100 hover:bg-stone-200 border border-stone-300 text-xs font-bold text-stone-800 flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
                   <span>{copied ? 'Tersalin' : 'Salin Link'}</span>
                 </button>
                 <button
@@ -375,15 +433,34 @@ export function CoopBarcodeModal({
                     <Users className="w-4 h-4 text-[#1e3a2f]" />
                     Pemain di Ruangan
                   </span>
-                  <span className={wsConnected ? 'text-emerald-700' : 'text-amber-700'}>
-                    {wsConnected ? 'Terhubung Langsung' : 'Menyambung...'}
+                  <span
+                    className={
+                      transportMode === 'websocket' && wsConnected
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }
+                  >
+                    {transportMode === 'websocket' && wsConnected
+                      ? 'WebSocket Aktif'
+                      : 'Mode Tab Browser (Hosting Statis)'}
                   </span>
                 </div>
+
+                {transportMode === 'broadcast' && (
+                  <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-300 rounded-md px-2.5 py-1.5">
+                    Server WebSocket tidak aktif di hosting statis ini. Undangan Barcode tetap
+                    berfungsi untuk tab lain di browser yang sama.
+                  </p>
+                )}
 
                 {/* P1 Slot */}
                 <div className="flex items-center justify-between p-2.5 rounded-lg bg-[#f4efe6] border border-stone-300">
                   <div className="flex items-center gap-3">
-                    <CharacterPreview characterId={lobby.p1Character} animate={lobby.p1Connected} size={46} />
+                    <CharacterPreview
+                      characterId={lobby.p1Character}
+                      animate={lobby.p1Connected}
+                      size={46}
+                    />
                     <div>
                       <div className="text-xs font-bold text-stone-500">
                         P1 (Host) {playerSlot === 'p1' ? '· Kamu' : ''}

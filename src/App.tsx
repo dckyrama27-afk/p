@@ -92,6 +92,7 @@ export default function App() {
   const [lobby, setLobby] = useState<RoomLobbyState | null>(null);
   const [mySlot, setMySlot] = useState<PlayerSlotId>('p1');
   const [wsConnected, setWsConnected] = useState(false);
+  const [transportMode, setTransportMode] = useState<'websocket' | 'broadcast'>('websocket');
   const [coopError, setCoopError] = useState<string | null>(null);
   const mpRef = useRef<MultiplayerClient | null>(null);
   const lastPhaseRef = useRef(snapshotRef.current.phase);
@@ -115,6 +116,7 @@ export default function App() {
         setCoopError(null);
         setLobby(msg.lobby);
         setMySlot(msg.playerId);
+        setTransportMode(msg.transport);
         commitSnapshot(msg.snapshot);
         if (msg.lobby.started) {
           setCoopModalOpen(false);
@@ -141,7 +143,10 @@ export default function App() {
       }
     };
 
-    const client = new MultiplayerClient(handleServerMsg, setWsConnected);
+    const client = new MultiplayerClient(handleServerMsg, (connected, mode) => {
+      setWsConnected(connected);
+      setTransportMode(mode);
+    });
     mpRef.current = client;
 
     const params = new URLSearchParams(window.location.search);
@@ -535,16 +540,17 @@ export default function App() {
         lobby={lobby}
         playerSlot={mySlot}
         wsConnected={wsConnected}
+        transportMode={transportMode}
         errorMsg={coopError}
         preferredCharacter={settings.preferredCharacter}
         preferredDifficulty={hudSnapshot.difficulty}
         onCreateRoom={() => {
           setCoopError(null);
-          mpRef.current?.createRoom(hudSnapshot.difficulty, settings.preferredCharacter);
+          return mpRef.current?.createRoom(hudSnapshot.difficulty, settings.preferredCharacter);
         }}
         onJoinRoom={(code) => {
           setCoopError(null);
-          mpRef.current?.joinRoom(code, settings.preferredCharacter);
+          return mpRef.current?.joinRoom(code, settings.preferredCharacter);
         }}
         onUpdateLobbyConfig={(cfg) => mpRef.current?.updateLobbyConfig(cfg)}
         onStartCoop={() => {
