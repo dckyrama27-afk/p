@@ -1167,6 +1167,15 @@ export class LibraryGameEngine {
     }
   }
 
+  public showChatBubble(playerId: PlayerSlotId, text: string) {
+    const lib = this.getPlayer(playerId);
+    if (!lib) return;
+    const clean = text.trim();
+    if (!clean) return;
+    const short = clean.length > 26 ? `${clean.slice(0, 25)}…` : clean;
+    this.setLibrarianSpeech(lib, short, 3.2);
+  }
+
   private setLibrarianSpeech(lib: LibrarianState, text: string, duration = 1.8) {
     lib.speechBubble = text;
     lib.speechTimer = duration;

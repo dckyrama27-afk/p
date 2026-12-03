@@ -3,13 +3,16 @@ import {CoopBarcodeModal} from './components/CoopBarcodeModal';
 import {GameHudBottom, GameHudTop} from './components/GameHud';
 import {GameModals} from './components/GameModals';
 import {LibraryCanvas} from './components/LibraryCanvas';
+import {LiveChatPanel} from './components/LiveChatPanel';
 import {SettingsModal} from './components/SettingsModal';
 import {TitleScreen} from './components/TitleScreen';
+import {CHARACTER_PROFILES} from './game/constants';
 import {LibraryGameEngine} from './game/engine';
 import {MultiplayerClient, type ServerMessage, type TransportMode} from './game/multiplayerClient';
 import {soundFX} from './game/sound';
 import type {
   CharacterId,
+  ChatMessage,
   Difficulty,
   GameSettings,
   GameSnapshot,
@@ -75,17 +78,44 @@ export default function App() {
   const showJoystick =
     settings.joystickMode === 'always' || (settings.joystickMode === 'auto' && isMobileDevice);
 
-  const tryLockLandscape = useCallback(() => {
-    if (!isMobileDevice || !settings.autoLandscapeMobile) return;
-    try {
-      const orientation = screen.orientation as unknown as {
-        lock?: (mode: string) => Promise<void>;
-      };
-      orientation?.lock?.('landscape')?.catch(() => {});
-    } catch {
-      // Orientation lock unsupported on this browser; CSS fallback handles rotation
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    Boolean(document.documentElement?.requestFullscreen);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (!canFullscreen) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen?.().catch(() => {});
     }
-  }, [isMobileDevice, settings.autoLandscapeMobile]);
+  }, [canFullscreen]);
+
+  const tryLockLandscape = useCallback(() => {
+    if (!isMobileDevice) return;
+    try {
+      if (canFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+      if (settings.autoLandscapeMobile) {
+        const orientation = screen.orientation as unknown as {
+          lock?: (mode: string) => Promise<void>;
+        };
+        orientation?.lock?.('landscape')?.catch(() => {});
+      }
+    } catch {
+      // Orientation lock / Fullscreen unsupported on this browser; CSS fallback handles layout
+    }
+  }, [isMobileDevice, canFullscreen, settings.autoLandscapeMobile]);
 
   // Multiplayer Room & Barcode Invite state
   const [coopModalOpen, setCoopModalOpen] = useState(false);
@@ -95,9 +125,27 @@ export default function App() {
   const [transportMode, setTransportMode] = useState<TransportMode>('websocket');
   const [joiningRoomCode, setJoiningRoomCode] = useState<string | null>(null);
   const [coopError, setCoopError] = useState<string | null>(null);
+
+  // Live Chat state
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const chatOpenRef = useRef(chatOpen);
+  chatOpenRef.current = chatOpen;
+
   const mpRef = useRef<MultiplayerClient | null>(null);
   const lastPhaseRef = useRef(snapshotRef.current.phase);
   const lastAnalogEmitRef = useRef(0);
+
+  const appendChatMessage = useCallback((msg: ChatMessage) => {
+    setChatMessages((prev) => {
+      if (prev.some((m) => m.id === msg.id)) return prev;
+      return [...prev.slice(-59), msg];
+    });
+    if (!chatOpenRef.current) {
+      setUnreadChatCount((c) => c + 1);
+    }
+  }, []);
 
   const commitSnapshot = useCallback((next: GameSnapshot) => {
     const prevPhase = lastPhaseRef.current;
@@ -119,6 +167,10 @@ export default function App() {
         setLobby(msg.lobby);
         setMySlot(msg.playerId);
         setTransportMode(msg.transport);
+        if (msg.chatHistory) {
+          setChatMessages(msg.chatHistory);
+          setUnreadChatCount(0);
+        }
         commitSnapshot(msg.snapshot);
         if (msg.lobby.started) {
           setCoopModalOpen(false);
@@ -140,6 +192,8 @@ export default function App() {
         if (prevPhase !== msg.snapshot.phase) {
           setHudSnapshot(msg.snapshot);
         }
+      } else if (msg.type === 'chat:message') {
+        appendChatMessage(msg.message);
       } else if (msg.type === 'room:error') {
         setJoiningRoomCode(null);
         setCoopError(msg.message);
@@ -165,7 +219,7 @@ export default function App() {
     return () => {
       client.disconnect();
     };
-  }, [commitSnapshot]);
+  }, [appendChatMessage, commitSnapshot]);
 
   // Local 60fps simulation tick + throttled 8Hz HUD state sync
   useEffect(() => {
@@ -210,7 +264,13 @@ export default function App() {
 
   // Keyboard Controls
   useEffect(() => {
+    const isTypingInInput = () => {
+      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA';
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingInInput()) return;
       const snap = snapshotRef.current;
       if (snap.phase !== 'PLAYING' && snap.phase !== 'PAUSED') return;
 
@@ -264,6 +324,7 @@ export default function App() {
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (isTypingInInput()) return;
       const snap = snapshotRef.current;
       if (snap.mode === 'online_coop') {
         mpRef.current?.sendInput({kind: 'keyState', key: e.key, isDown: false});
@@ -310,6 +371,17 @@ export default function App() {
     mpRef.current?.disconnect();
     setLobby(null);
     setMySlot('p1');
+    setChatMessages([
+      {
+        id: `sys_${Date.now()}`,
+        senderSlot: 'system',
+        senderName: 'Sistem',
+        text: 'Shift dimulai! Gunakan Live Chat untuk catatan cepat atau sapaan.',
+        createdAt: Date.now(),
+      },
+    ]);
+    setUnreadChatCount(0);
+    setChatOpen(false);
     localEngineRef.current?.startNewGame({
       difficulty: hudSnapshot.difficulty,
       mode: 'solo',
@@ -323,6 +395,17 @@ export default function App() {
     mpRef.current?.disconnect();
     setLobby(null);
     setMySlot('p1');
+    setChatMessages([
+      {
+        id: `sys_${Date.now()}`,
+        senderSlot: 'system',
+        senderName: 'Sistem',
+        text: 'Mode Co-op Lokal aktif! P1 & P2 bisa berkomunikasi lewat Live Chat.',
+        createdAt: Date.now(),
+      },
+    ]);
+    setUnreadChatCount(0);
+    setChatOpen(false);
     const p1Char = settings.preferredCharacter;
     const p2Char: CharacterId = p1Char === 'rama' ? 'nona' : 'rama';
     localEngineRef.current?.startNewGame({
@@ -368,8 +451,53 @@ export default function App() {
       setLobby(null);
     }
     setMySlot('p1');
+    setChatMessages([]);
+    setUnreadChatCount(0);
+    setChatOpen(false);
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
     localEngineRef.current?.returnToMenu();
     commitSnapshot(localEngineRef.current!.getSnapshot());
+  };
+
+  const handleToggleChat = () => {
+    setChatOpen((prev) => {
+      const next = !prev;
+      if (next) setUnreadChatCount(0);
+      return next;
+    });
+  };
+
+  const handleSendChat = (text: string, asSlot?: PlayerSlotId) => {
+    const clean = text.trim().slice(0, 140);
+    if (!clean) return;
+    const msgId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    if (snapshotRef.current.mode === 'online_coop') {
+      mpRef.current?.sendChat(clean, msgId);
+      return;
+    }
+
+    const slot = asSlot ?? 'p1';
+    const player =
+      snapshotRef.current.players.find((p) => p.id === slot) ?? snapshotRef.current.players[0];
+    const senderName =
+      player?.name ?? CHARACTER_PROFILES[settings.preferredCharacter].displayName;
+    localEngineRef.current?.showChatBubble(slot, clean);
+    if (localEngineRef.current) {
+      const next = localEngineRef.current.getSnapshot();
+      snapshotRef.current = next;
+      setHudSnapshot(next);
+    }
+    appendChatMessage({
+      id: msgId,
+      senderSlot: slot,
+      senderName,
+      characterId: player?.characterId ?? settings.preferredCharacter,
+      text: clean,
+      createdAt: Date.now(),
+    });
   };
 
   const dispatchBoardAction = (
@@ -474,38 +602,58 @@ export default function App() {
                   position: 'fixed',
                   top: '50%',
                   left: '50%',
-                  width: '100vh',
-                  height: '100vw',
+                  width: '100dvh',
+                  height: '100dvw',
                   transform: 'translate(-50%, -50%) rotate(90deg)',
                 }
               : undefined
           }
           className={`${
-            isRotatedPortrait ? '' : 'min-h-screen h-screen'
-          } flex flex-col bg-[#ece2cf] text-[#1c1917] overflow-hidden`}
+            isRotatedPortrait ? '' : 'w-full h-[100dvh] min-h-[100dvh]'
+          } relative flex flex-col bg-[#ece2cf] text-[#1c1917] overflow-hidden select-none`}
         >
           <GameHudTop
             snapshot={hudSnapshot}
             mySlot={mySlot}
             roomCode={hudSnapshot.mode === 'online_coop' ? (lobby?.roomCode ?? null) : null}
+            chatOpen={chatOpen}
+            unreadChatCount={unreadChatCount}
+            isFullscreen={isFullscreen}
+            canFullscreen={canFullscreen}
+            onToggleChat={handleToggleChat}
+            onToggleFullscreen={handleToggleFullscreen}
             onOpenSettings={() => setSettingsOpen(true)}
             onTogglePause={handleTogglePause}
           />
 
-          <LibraryCanvas
-            snapshotRef={snapshotRef}
-            mySlot={mySlot}
-            highEffects={settings.highEffects}
-            showJoystick={showJoystick}
-            isRotatedPortrait={isRotatedPortrait}
-            onFloorClick={handleFloorClick}
-            onShelfClick={handleShelfClick}
-            onCustomerClick={handleCustomerClick}
-            onMessClick={handleMessClick}
-            onVisitorClick={handleVisitorClick}
-            onAnalogMove={handleAnalogMove}
-            onInteractNearest={handleInteractNearest}
-          />
+          <div className="relative flex-1 flex flex-col min-h-0">
+            <LibraryCanvas
+              snapshotRef={snapshotRef}
+              mySlot={mySlot}
+              highEffects={settings.highEffects}
+              showJoystick={showJoystick}
+              isMobileDevice={isMobileDevice}
+              isRotatedPortrait={isRotatedPortrait}
+              onFloorClick={handleFloorClick}
+              onShelfClick={handleShelfClick}
+              onCustomerClick={handleCustomerClick}
+              onMessClick={handleMessClick}
+              onVisitorClick={handleVisitorClick}
+              onAnalogMove={handleAnalogMove}
+              onInteractNearest={handleInteractNearest}
+            />
+
+            <LiveChatPanel
+              open={chatOpen}
+              messages={chatMessages}
+              mode={hudSnapshot.mode}
+              mySlot={mySlot}
+              p1Label={hudSnapshot.players[0]?.name.split(' ')[0] ?? 'Rama'}
+              p2Label={hudSnapshot.players[1]?.name.split(' ')[0]}
+              onToggleOpen={handleToggleChat}
+              onSend={handleSendChat}
+            />
+          </div>
 
           <GameHudBottom
             snapshot={hudSnapshot}

@@ -13,6 +13,7 @@
     background-color: #ece2cf;
     color: #1c1917;
     -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
   }
 
   h1,
@@ -41,4 +42,13 @@
 
 .pixelated {
   image-rendering: pixelated;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

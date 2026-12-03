@@ -1,4 +1,17 @@
-import {Flame, Heart, Moon, Pause, Play, SlidersHorizontal, Sun, Sunset, X} from 'lucide-react';
+import {
+  Flame,
+  Heart,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Moon,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  Sun,
+  Sunset,
+  X,
+} from 'lucide-react';
 import {SHELF_MAP} from '../game/constants';
 import type {DayPhase, GameSnapshot, GenreId, PlayerSlotId} from '../game/types';
 
@@ -6,6 +19,12 @@ interface GameHudTopProps {
   snapshot: GameSnapshot;
   mySlot: PlayerSlotId;
   roomCode: string | null;
+  chatOpen: boolean;
+  unreadChatCount: number;
+  isFullscreen: boolean;
+  canFullscreen: boolean;
+  onToggleChat: () => void;
+  onToggleFullscreen: () => void;
   onOpenSettings: () => void;
   onTogglePause: () => void;
 }
@@ -27,22 +46,22 @@ function DayPhaseBadge({dayPhase, clockLabel}: {dayPhase: DayPhase; clockLabel: 
         ? 'Siang'
         : dayPhase === 'SORE'
           ? 'Sore'
-          : 'Malam · Waspada Pencuri';
+          : 'Malam';
 
   return (
     <div
-      className={`flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 ${
+      className={`flex items-center gap-1 text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 ${
         isNight ? 'text-indigo-900' : dayPhase === 'SORE' ? 'text-amber-800' : 'text-stone-700'
       }`}
     >
       <Icon
-        className={`w-4 h-4 ${
+        className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
           isNight ? 'text-indigo-700' : dayPhase === 'SORE' ? 'text-orange-600' : 'text-amber-600'
         }`}
       />
       <span className="font-mono tabular-nums">{clockLabel}</span>
-      <span aria-hidden="true">·</span>
-      <span>{label}</span>
+      <span className="hidden xs:inline sm:inline">· {label}</span>
+      {isNight && <span className="hidden xl:inline text-red-700">· Waspada Pencuri</span>}
     </div>
   );
 }
@@ -51,6 +70,12 @@ export function GameHudTop({
   snapshot,
   mySlot,
   roomCode,
+  chatOpen,
+  unreadChatCount,
+  isFullscreen,
+  canFullscreen,
+  onToggleChat,
+  onToggleFullscreen,
   onOpenSettings,
   onTogglePause,
 }: GameHudTopProps) {
@@ -59,22 +84,23 @@ export function GameHudTop({
   const isPaused = snapshot.phase === 'PAUSED';
 
   return (
-    <header className="w-full bg-[#faf5ea] border-b-2 border-[#2e1c14] shrink-0">
-      <div className="max-w-[1280px] mx-auto px-3 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-3">
+    <header className="w-full bg-[#faf5ea] border-b-2 border-[#2e1c14] shrink-0 relative z-50">
+      <div className="max-w-[1280px] mx-auto px-2 sm:px-5 h-10 sm:h-13 flex items-center justify-between gap-2">
         {/* Zone 1: Brand + Day/Night Clock + Shift Timer */}
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <span className="font-display text-base sm:text-xl font-bold text-[#1e3a2f] whitespace-nowrap shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <span className="font-display text-sm sm:text-xl font-bold text-[#1e3a2f] whitespace-nowrap shrink-0 hidden sm:inline">
             Rumah Buku
           </span>
-          <span aria-hidden="true" className="text-stone-400">
+          <span aria-hidden="true" className="text-stone-400 hidden sm:inline">
             ·
           </span>
           <DayPhaseBadge dayPhase={snapshot.dayPhase} clockLabel={snapshot.clockLabel} />
-          <span aria-hidden="true" className="text-stone-400 hidden lg:inline">
+          <span aria-hidden="true" className="text-stone-400">
             ·
           </span>
-          <div className="hidden lg:flex items-center gap-1.5 text-xs text-stone-700 whitespace-nowrap shrink-0">
-            <span className="font-bold">Shift {snapshot.shift}</span>
+          <div className="flex items-center gap-1 text-[11px] sm:text-xs text-stone-700 whitespace-nowrap shrink-0">
+            <span className="font-bold hidden md:inline">Shift {snapshot.shift}</span>
+            <span className="font-bold md:hidden">S{snapshot.shift}</span>
             <span aria-hidden="true">·</span>
             <span
               className={`font-mono font-bold tabular-nums ${
@@ -84,36 +110,37 @@ export function GameHudTop({
               {formatTime(snapshot.timeRemaining)}
             </span>
             {roomCode && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-xs font-bold text-[#9a3412]">
-                  {roomCode} ({mySlot.toUpperCase()})
-                </span>
-              </>
+              <span className="hidden lg:inline font-mono text-xs font-bold text-[#9a3412] ml-1">
+                {roomCode} ({mySlot.toUpperCase()})
+              </span>
             )}
           </div>
         </div>
 
-        {/* Zone 2: Numeric Telemetry */}
-        <div className="hidden md:flex items-center gap-4 text-xs sm:text-sm">
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <span className="text-stone-500 text-xs">Skor</span>
+        {/* Zone 2: Numeric Telemetry (compact on mobile, detailed on desktop) */}
+        <div className="flex items-center gap-2 sm:gap-3.5 text-[11px] sm:text-sm overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 whitespace-nowrap">
+            <span className="text-stone-500 text-[10px] sm:text-xs">Skor</span>
             <span className="font-mono font-bold tabular-nums text-stone-900">
               {snapshot.score.toLocaleString('id-ID')}
             </span>
             {snapshot.combo > 1 && (
-              <span className="flex items-center gap-0.5 text-xs font-mono font-bold text-amber-700">
-                <Flame className="w-3.5 h-3.5 text-amber-600" />x{snapshot.combo}
+              <span className="flex items-center gap-0.5 text-[10px] sm:text-xs font-mono font-bold text-amber-700">
+                <Flame className="w-3 h-3 text-amber-600" />x{snapshot.combo}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1 whitespace-nowrap">
-            <span className="text-stone-500 text-xs hidden xl:inline">Reputasi</span>
-            <div
-              className="flex items-center gap-0.5"
-              aria-label={`Reputasi ${snapshot.reputation} dari ${snapshot.maxReputation}`}
-            >
+          {/* Mobile compact Hearts vs Desktop full Hearts */}
+          <div
+            className="flex items-center gap-0.5 whitespace-nowrap"
+            aria-label={`Reputasi ${snapshot.reputation} dari ${snapshot.maxReputation}`}
+          >
+            <div className="flex md:hidden items-center gap-0.5 font-mono font-bold text-red-700">
+              <Heart className="w-3.5 h-3.5 fill-red-600 text-red-600" />
+              <span>{snapshot.reputation}</span>
+            </div>
+            <div className="hidden md:flex items-center gap-0.5">
               {Array.from({length: snapshot.maxReputation}).map((_, i) => (
                 <Heart
                   key={i}
@@ -127,7 +154,7 @@ export function GameHudTop({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 whitespace-nowrap">
+          <div className="hidden sm:flex items-center gap-1 whitespace-nowrap">
             <span className="text-stone-500 text-xs">Tenang</span>
             <span
               className={`font-mono font-bold tabular-nums ${
@@ -138,7 +165,7 @@ export function GameHudTop({
             </span>
           </div>
 
-          <div className="flex items-center gap-1 whitespace-nowrap">
+          <div className="hidden sm:flex items-center gap-1 whitespace-nowrap">
             <span className="text-stone-500 text-xs">Rapi</span>
             <span
               className={`font-mono font-bold tabular-nums ${
@@ -150,24 +177,60 @@ export function GameHudTop({
           </div>
         </div>
 
-        {/* Zone 3: Controls */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Chat, Fullscreen, Options & Pause */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleChat}
+            aria-label="Buka Live Chat"
+            className={`relative px-2 sm:px-2.5 py-1 sm:py-1.5 text-xs font-bold rounded-md pixel-btn flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+              chatOpen
+                ? 'bg-amber-300 text-[#1c120d]'
+                : 'bg-white hover:bg-stone-100 text-stone-800'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Chat</span>
+            {unreadChatCount > 0 && !chatOpen && (
+              <span className="ml-0.5 px-1 min-w-4 h-4 rounded-full bg-red-600 text-white text-[10px] font-mono leading-4 text-center">
+                {unreadChatCount > 9 ? '9+' : unreadChatCount}
+              </span>
+            )}
+          </button>
+
+          {canFullscreen && (
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+              className="p-1 sm:p-1.5 text-xs font-bold text-stone-800 bg-white hover:bg-stone-100 rounded-md pixel-btn shrink-0 cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenSettings}
-            className="px-2.5 py-1.5 text-xs font-bold text-stone-800 bg-white hover:bg-stone-100 rounded-md pixel-btn flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label="Pengaturan"
+            className="px-2 sm:px-2.5 py-1 sm:py-1.5 text-xs font-bold text-stone-800 bg-white hover:bg-stone-100 rounded-md pixel-btn flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Opsi</span>
+            <span className="hidden md:inline">Opsi</span>
           </button>
 
           <button
             type="button"
             onClick={onTogglePause}
-            className="px-3 py-1.5 text-xs font-bold text-white bg-[#1e3a2f] hover:bg-[#162c24] rounded-md pixel-btn flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label={isPaused ? 'Lanjutkan' : 'Jeda'}
+            className="px-2 sm:px-3 py-1 sm:py-1.5 text-xs font-bold text-white bg-[#1e3a2f] hover:bg-[#162c24] rounded-md pixel-btn flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            <span>{isPaused ? 'Lanjut' : 'Jeda'}</span>
+            <span className="hidden sm:inline">{isPaused ? 'Lanjut' : 'Jeda'}</span>
           </button>
         </div>
       </div>
@@ -196,28 +259,30 @@ export function GameHudBottom({
       : undefined;
 
   return (
-    <footer className="w-full bg-[#faf5ea] border-t-2 border-[#2e1c14] shrink-0">
-      <div className="max-w-[1280px] mx-auto px-3 sm:px-6 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2.5">
+    <footer className="w-full bg-[#faf5ea] border-t-2 border-[#2e1c14] shrink-0 relative z-30">
+      <div className="max-w-[1280px] mx-auto px-2 sm:px-6 h-9 sm:h-auto sm:py-1.5 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
         {/* Player Satchels */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center gap-2 shrink-0">
           {myPlayer && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#1e3a2f] whitespace-nowrap">
-                {myPlayer.name} ({myPlayer.carriedBooks.length}/2):
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] sm:text-xs font-bold text-[#1e3a2f] whitespace-nowrap">
+                {myPlayer.name.split(' ')[0]} ({myPlayer.carriedBooks.length}/2):
               </span>
               {myPlayer.carriedBooks.length === 0 ? (
-                <span className="text-xs text-stone-500">Tangan kosong</span>
+                <span className="text-[11px] sm:text-xs text-stone-500 whitespace-nowrap">
+                  Kosong
+                </span>
               ) : (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   {myPlayer.carriedBooks.map((book) => {
                     const shelf = SHELF_MAP[book.genre];
                     return (
                       <div
                         key={book.id}
-                        className="flex items-center gap-1.5 px-2 py-0.5 bg-white border border-stone-400 rounded text-xs"
+                        className="flex items-center gap-1 px-1.5 sm:px-2 py-0.5 bg-white border border-stone-400 rounded text-[11px] sm:text-xs"
                       >
                         <span
-                          className="w-2.5 h-2.5 rounded-xs shrink-0"
+                          className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
                           style={{backgroundColor: shelf.color}}
                         />
                         <span className="font-bold text-stone-900 whitespace-nowrap">
@@ -229,7 +294,7 @@ export function GameHudBottom({
                           aria-label={`Letakkan ${book.title}`}
                           className="text-stone-400 hover:text-red-700 cursor-pointer"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                         </button>
                       </div>
                     );
@@ -252,12 +317,16 @@ export function GameHudBottom({
         </div>
 
         {/* Active Customer Queue */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-bold text-stone-600 whitespace-nowrap">Kasir:</span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[11px] sm:text-xs font-bold text-stone-600 whitespace-nowrap">
+            Kasir:
+          </span>
           {waiting.length === 0 ? (
-            <span className="text-xs text-stone-500">Belum ada antrean</span>
+            <span className="text-[11px] sm:text-xs text-stone-500 whitespace-nowrap">
+              Belum ada antrean
+            </span>
           ) : (
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5">
               {waiting.map((c) => {
                 const shelf = SHELF_MAP[c.wantedBook.genre];
                 const ready = snapshot.players.some((p) =>
@@ -268,14 +337,14 @@ export function GameHudBottom({
                     key={c.id}
                     type="button"
                     onClick={() => onHighlightCustomerShelf(c.wantedBook.genre, c.id)}
-                    className={`flex items-center gap-1.5 px-2 py-0.5 rounded border text-xs cursor-pointer whitespace-nowrap ${
+                    className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded border text-[11px] sm:text-xs cursor-pointer whitespace-nowrap ${
                       ready
                         ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
                         : 'bg-white border-stone-400 text-stone-800 hover:bg-stone-100'
                     }`}
                   >
                     <span
-                      className="w-2.5 h-2.5 rounded-xs shrink-0"
+                      className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
                       style={{backgroundColor: shelf.color}}
                     />
                     <span>{c.wantedBook.title}</span>

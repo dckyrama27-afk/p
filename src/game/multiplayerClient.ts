@@ -1,7 +1,9 @@
 import {Peer, type DataConnection} from 'peerjs';
+import {CHARACTER_PROFILES} from './constants';
 import {LibraryGameEngine} from './engine';
 import type {
   CharacterId,
+  ChatMessage,
   Difficulty,
   GameSnapshot,
   GenreId,
@@ -18,10 +20,12 @@ export type ServerMessage =
       playerId: PlayerSlotId;
       lobby: RoomLobbyState;
       snapshot: GameSnapshot;
+      chatHistory?: ChatMessage[];
       transport: TransportMode;
     }
   | {type: 'lobby:update'; lobby: RoomLobbyState}
   | {type: 'state:sync'; snapshot: GameSnapshot}
+  | {type: 'chat:message'; message: ChatMessage}
   | {type: 'room:error'; message: string};
 
 export type PlayerActionPayload =
@@ -69,6 +73,7 @@ export class MultiplayerClient {
   private hostRole: PlayerSlotId | null = null;
   private hostLobby: RoomLobbyState | null = null;
   private hostEngine: LibraryGameEngine | null = null;
+  private hostChatHistory: ChatMessage[] = [];
   private hostTickTimer: number | null = null;
   private hostLastTick = 0;
   private activeTransport: TransportMode = 'websocket';
@@ -210,6 +215,7 @@ export class MultiplayerClient {
     this.hostRole = null;
     this.hostLobby = null;
     this.hostEngine = null;
+    this.hostChatHistory = [];
   }
 
   public disconnect() {
@@ -361,6 +367,7 @@ export class MultiplayerClient {
     this.hostRole = 'p1';
     this.hostEngine = engine;
     this.hostLobby = lobby;
+    this.hostChatHistory = [];
 
     if (typeof BroadcastChannel !== 'undefined') {
       const bc = new BroadcastChannel(`rumah_buku_room_${code}`);
@@ -381,6 +388,7 @@ export class MultiplayerClient {
       playerId: 'p1',
       lobby: {...lobby},
       snapshot: engine.getSnapshot(),
+      chatHistory: [],
       transport: mode,
     });
   }
@@ -449,7 +457,7 @@ export class MultiplayerClient {
           }
           this.p2pConn = null;
           finishSuccess(msg, 'broadcast');
-        } else if (msg.type === 'lobby:update' || msg.type === 'state:sync') {
+        } else if (msg.type === 'lobby:update' || msg.type === 'state:sync' || msg.type === 'chat:message') {
           this.onMessageCb(msg);
         }
       };
@@ -493,7 +501,12 @@ export class MultiplayerClient {
             this.bc = null;
           }
           finishSuccess(msg, 'webrtc');
-        } else if (msg.type === 'lobby:update' || msg.type === 'state:sync' || msg.type === 'room:error') {
+        } else if (
+          msg.type === 'lobby:update' ||
+          msg.type === 'state:sync' ||
+          msg.type === 'chat:message' ||
+          msg.type === 'room:error'
+        ) {
           this.onMessageCb(msg);
         }
       });
@@ -569,6 +582,7 @@ export class MultiplayerClient {
         playerId: 'p2',
         lobby: {...this.hostLobby},
         snapshot: this.hostEngine.getSnapshot(),
+        chatHistory: [...this.hostChatHistory],
         transport: viaConn ? 'webrtc' : 'broadcast',
       };
 
@@ -626,7 +640,40 @@ export class MultiplayerClient {
       if (action?.kind !== 'analogMove' && action?.kind !== 'keyState') {
         this.syncHostedState();
       }
+      return;
     }
+
+    if (type === 'chat:send') {
+      this.recordAndBroadcastHostChat('p2', String(msg.text || ''), String(msg.msgId || ''));
+    }
+  }
+
+  private recordAndBroadcastHostChat(senderSlot: PlayerSlotId, rawText: string, rawMsgId?: string) {
+    if (!this.hostLobby || !this.hostEngine) return;
+    const cleanText = rawText.trim().slice(0, 140);
+    if (!cleanText) return;
+    const msgId = rawMsgId || `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (this.hostChatHistory.some((m) => m.id === msgId)) return;
+
+    const charId =
+      senderSlot === 'p1' ? this.hostLobby.p1Character : this.hostLobby.p2Character;
+    const message: ChatMessage = {
+      id: msgId,
+      senderSlot,
+      senderName: CHARACTER_PROFILES[charId].displayName,
+      characterId: charId,
+      text: cleanText,
+      createdAt: Date.now(),
+    };
+    this.hostChatHistory.push(message);
+    if (this.hostChatHistory.length > 60) {
+      this.hostChatHistory.splice(0, this.hostChatHistory.length - 60);
+    }
+    this.hostEngine.showChatBubble(senderSlot, cleanText);
+    const chatEvent: ServerMessage = {type: 'chat:message', message};
+    this.sendToGuest(chatEvent);
+    this.onMessageCb(chatEvent);
+    this.syncHostedState();
   }
 
   private startHostedGame() {
@@ -774,6 +821,19 @@ export class MultiplayerClient {
       }
     } else if (this.hostRole === 'p2') {
       this.sendGuestAction({type: 'player:input', action});
+    }
+  }
+
+  public sendChat(text: string, msgId?: string) {
+    const cleanText = text.trim().slice(0, 140);
+    if (!cleanText) return;
+    const id = msgId || `chat_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (this.wsAvailable && this.ws) {
+      this.sendWs({type: 'chat:send', text: cleanText, msgId: id});
+    } else if (this.hostRole === 'p1') {
+      this.recordAndBroadcastHostChat('p1', cleanText, id);
+    } else if (this.hostRole === 'p2') {
+      this.sendGuestAction({type: 'chat:send', text: cleanText, msgId: id});
     }
   }
 }

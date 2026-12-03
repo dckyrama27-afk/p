@@ -19,8 +19,8 @@ export function SettingsModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-5 sm:p-6 space-y-4 my-auto">
+    <div className="fixed inset-0 z-[60] bg-stone-950/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
         <div className="flex items-center justify-between border-b border-stone-300 pb-3">
           <div>
             <h2 className="font-display text-2xl font-bold text-[#1c1917]">Opsi Permainan</h2>

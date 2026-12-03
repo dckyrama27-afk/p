@@ -397,6 +397,9 @@ export class PixelLibraryRenderer {
   private seenBurstIds = new Set<string>();
   private interpPositions = new Map<string, {x: number; y: number}>();
   private camera: CameraView = {x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2, zoom: 1.12};
+  private lastViewW = BOARD_WIDTH;
+  private lastViewH = BOARD_HEIGHT;
+  private lastEffectiveZoom = 1.12;
 
   constructor() {
     this.bgCanvas = document.createElement('canvas');
@@ -410,8 +413,8 @@ export class PixelLibraryRenderer {
   }
 
   public screenToWorld(canvasX: number, canvasY: number): {x: number; y: number} {
-    const wx = (canvasX - BOARD_WIDTH / 2) / this.camera.zoom + this.camera.x;
-    const wy = (canvasY - BOARD_HEIGHT / 2) / this.camera.zoom + this.camera.y;
+    const wx = (canvasX - this.lastViewW / 2) / this.lastEffectiveZoom + this.camera.x;
+    const wy = (canvasY - this.lastViewH / 2) / this.lastEffectiveZoom + this.camera.y;
     return {x: wx, y: wy};
   }
 
@@ -732,11 +735,21 @@ export class PixelLibraryRenderer {
   ) {
     ctx.imageSmoothingEnabled = true;
 
+    const vw = ctx.canvas.width || BOARD_WIDTH;
+    const vh = ctx.canvas.height || BOARD_HEIGHT;
+    const coverScale = Math.max(vw / BOARD_WIDTH, vh / BOARD_HEIGHT);
+    const isWideMobile = vw / vh > BOARD_WIDTH / BOARD_HEIGHT + 0.12;
+
     // 1. Update Living 2.5D Camera POV (tracks active player smoothly within bounds)
     const focusPlayer = snapshot.players.find((p) => p.id === mySlot) ?? snapshot.players[0];
-    const targetZoom = snapshot.mode === 'local_coop' ? 1.03 : 1.13;
-    const halfViewW = BOARD_WIDTH / (2 * targetZoom);
-    const halfViewH = BOARD_HEIGHT / (2 * targetZoom);
+    const targetZoom = snapshot.mode === 'local_coop' ? 1.03 : isWideMobile ? 1.02 : 1.13;
+
+    const camLerp = Math.min(1, dt * 5.2);
+    this.camera.zoom += (targetZoom - this.camera.zoom) * camLerp;
+
+    const effectiveZoom = coverScale * this.camera.zoom;
+    const halfViewW = vw / (2 * effectiveZoom);
+    const halfViewH = vh / (2 * effectiveZoom);
 
     let targetCamX = BOARD_WIDTH / 2;
     let targetCamY = BOARD_HEIGHT / 2;
@@ -746,18 +759,19 @@ export class PixelLibraryRenderer {
       targetCamY = clamp(focusPlayer.y, halfViewH, BOARD_HEIGHT - halfViewH);
     }
 
-    const camLerp = Math.min(1, dt * 5.2);
     this.camera.x += (targetCamX - this.camera.x) * camLerp;
     this.camera.y += (targetCamY - this.camera.y) * camLerp;
-    this.camera.zoom += (targetZoom - this.camera.zoom) * camLerp;
+    this.lastViewW = vw;
+    this.lastViewH = vh;
+    this.lastEffectiveZoom = effectiveZoom;
 
     ctx.save();
     ctx.fillStyle = '#2a1911';
-    ctx.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+    ctx.fillRect(0, 0, vw, vh);
 
     // Apply Camera POV Transform
-    ctx.translate(BOARD_WIDTH / 2, BOARD_HEIGHT / 2);
-    ctx.scale(this.camera.zoom, this.camera.zoom);
+    ctx.translate(vw / 2, vh / 2);
+    ctx.scale(effectiveZoom, effectiveZoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
     // 2. Blit Pre-rendered 3D-shaded Room Background

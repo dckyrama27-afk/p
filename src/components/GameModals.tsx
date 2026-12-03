@@ -17,8 +17,8 @@ export function GameModals({
 }: GameModalsProps) {
   if (snapshot.phase === 'PAUSED') {
     return (
-      <div className="fixed inset-0 z-50 bg-stone-950/60 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-[#faf5ea] pixel-panel rounded-xl p-6 space-y-5">
+      <div className="fixed inset-0 z-40 bg-stone-950/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div className="w-full max-w-md bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
           <div className="space-y-1">
             <h2 className="font-display text-2xl font-bold text-[#1c1917]">Permainan Dijeda</h2>
             <p className="text-sm text-stone-600">
@@ -57,8 +57,8 @@ export function GameModals({
   if (snapshot.phase === 'SHIFT_SUMMARY') {
     const s = snapshot.stats;
     return (
-      <div className="fixed inset-0 z-50 bg-stone-950/65 flex items-center justify-center p-4">
-        <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-6 space-y-5">
+      <div className="fixed inset-0 z-40 bg-stone-950/65 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
           <div className="space-y-1">
             <p className="text-xs font-bold text-emerald-800">Laporan Akhir Shift</p>
             <h2 className="font-display text-3xl font-bold text-[#1c1917]">
@@ -119,8 +119,8 @@ export function GameModals({
   if (snapshot.phase === 'GAME_OVER') {
     const t = snapshot.totalStats;
     return (
-      <div className="fixed inset-0 z-50 bg-stone-950/70 flex items-center justify-center p-4">
-        <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-6 space-y-5">
+      <div className="fixed inset-0 z-40 bg-stone-950/70 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
           <div className="space-y-1">
             <p className="text-xs font-bold text-red-700">Reputasi Perpustakaan Habis</p>
             <h2 className="font-display text-3xl font-bold text-[#1c1917]">Shift Dihentikan</h2>

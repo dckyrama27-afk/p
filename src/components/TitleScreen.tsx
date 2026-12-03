@@ -67,11 +67,11 @@ export function TitleScreen({
   const [imgError, setImgError] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#ece2cf] text-[#1c1917] flex flex-col justify-between">
+    <div className="min-h-[100dvh] bg-[#ece2cf] text-[#1c1917] flex flex-col justify-between">
       {/* Top Bar: 3 clean zones */}
       <header className="w-full border-b-2 border-[#2e1c14] bg-[#faf5ea]">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          <span className="font-display text-2xl font-bold tracking-tight text-[#1e3a2f] whitespace-nowrap shrink-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+          <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#1e3a2f] whitespace-nowrap shrink-0">
             Rumah Buku
           </span>
 
@@ -93,7 +93,7 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onStartSolo}
-            className="px-4 py-2 text-sm font-bold text-white bg-[#1e3a2f] hover:bg-[#162c24] rounded-lg pixel-btn whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-white bg-[#1e3a2f] hover:bg-[#162c24] rounded-lg pixel-btn whitespace-nowrap shrink-0 cursor-pointer"
           >
             Mulai Shift
           </button>
@@ -101,11 +101,11 @@ export function TitleScreen({
       </header>
 
       {/* Main Content */}
-      <main className="max-w-6xl w-full mx-auto px-6 py-8 flex-1 flex flex-col justify-center gap-8">
-        <section id="mode-bermain" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-center gap-5">
+      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 flex-1 flex flex-col justify-center gap-6 sm:gap-8">
+        <section id="mode-bermain" className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-center gap-4 sm:gap-5">
             <div>
-              <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#1c1917] leading-[1.08]">
+              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#1c1917] leading-[1.08]">
                 Kelola Perpustakaan dari Pagi hingga Jaga Malam.
               </h1>
             </div>

@@ -3,9 +3,11 @@ import http from 'http';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {WebSocketServer, WebSocket} from 'ws';
+import {CHARACTER_PROFILES} from './src/game/constants.ts';
 import {LibraryGameEngine} from './src/game/engine.ts';
 import type {
   CharacterId,
+  ChatMessage,
   Difficulty,
   GenreId,
   PlayerSlotId,
@@ -21,6 +23,7 @@ interface CoOpRoom {
   code: string;
   engine: LibraryGameEngine;
   lobby: RoomLobbyState;
+  chatHistory: ChatMessage[];
   clients: Record<PlayerSlotId, WebSocket | null>;
   tickTimer: ReturnType<typeof setInterval> | null;
   lastTickMs: number;
@@ -171,6 +174,7 @@ async function bootstrap() {
             p2Character,
             started: false,
           },
+          chatHistory: [],
           clients: {p1: ws, p2: null},
           tickTimer: null,
           lastTickMs: Date.now(),
@@ -185,6 +189,7 @@ async function bootstrap() {
           playerId: 'p1',
           lobby: room.lobby,
           snapshot: room.engine.getSnapshot(),
+          chatHistory: room.chatHistory,
         });
         return;
       }
@@ -236,6 +241,7 @@ async function bootstrap() {
           playerId: assignedSlot,
           lobby: room.lobby,
           snapshot: room.engine.getSnapshot(),
+          chatHistory: room.chatHistory,
         });
         broadcastRoom(room, {type: 'lobby:update', lobby: room.lobby});
         return;
@@ -340,6 +346,31 @@ async function bootstrap() {
         } else if (kind === 'interactNearest') {
           room.engine.triggerNearestInteraction(playerId);
         }
+        broadcastRoom(room, {type: 'state:sync', snapshot: room.engine.getSnapshot()});
+        return;
+      }
+
+      if (type === 'chat:send') {
+        const cleanText = String(msg.text || '').trim().slice(0, 140);
+        if (!cleanText) return;
+        const msgId = String(msg.msgId || `ws_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+        if (room.chatHistory.some((m) => m.id === msgId)) return;
+
+        const charId = playerId === 'p1' ? room.lobby.p1Character : room.lobby.p2Character;
+        const chatMsg: ChatMessage = {
+          id: msgId,
+          senderSlot: playerId,
+          senderName: CHARACTER_PROFILES[charId].displayName,
+          characterId: charId,
+          text: cleanText,
+          createdAt: Date.now(),
+        };
+        room.chatHistory.push(chatMsg);
+        if (room.chatHistory.length > 60) {
+          room.chatHistory.splice(0, room.chatHistory.length - 60);
+        }
+        room.engine.showChatBubble(playerId, cleanText);
+        broadcastRoom(room, {type: 'chat:message', message: chatMsg});
         broadcastRoom(room, {type: 'state:sync', snapshot: room.engine.getSnapshot()});
       }
     });

@@ -199,6 +199,15 @@ export interface RoomLobbyState {
   started: boolean;
 }
 
+export interface ChatMessage {
+  id: string;
+  senderSlot: PlayerSlotId | 'system';
+  senderName: string;
+  characterId?: CharacterId;
+  text: string;
+  createdAt: number;
+}
+
 export interface GameSettings {
   sfxEnabled: boolean;
   musicEnabled: boolean;

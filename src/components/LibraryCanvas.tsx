@@ -10,6 +10,7 @@ interface LibraryCanvasProps {
   mySlot: PlayerSlotId;
   highEffects: boolean;
   showJoystick: boolean;
+  isMobileDevice: boolean;
   isRotatedPortrait: boolean;
   onFloorClick: (x: number, y: number) => void;
   onShelfClick: (shelfId: GenreId) => void;
@@ -25,6 +26,7 @@ export function LibraryCanvas({
   mySlot,
   highEffects,
   showJoystick,
+  isMobileDevice,
   isRotatedPortrait,
   onFloorClick,
   onShelfClick,
@@ -34,6 +36,7 @@ export function LibraryCanvas({
   onAnalogMove,
   onInteractNearest,
 }: LibraryCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<PixelLibraryRenderer | null>(null);
   const playedBurstIdsRef = useRef<Set<string>>(new Set());
@@ -41,6 +44,45 @@ export function LibraryCanvas({
   const mySlotRef = useRef(mySlot);
   highEffectsRef.current = highEffects;
   mySlotRef.current = mySlot;
+
+  // Dynamically match backing canvas size to mobile fullscreen container aspect ratio
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    const syncSize = () => {
+      if (!isMobileDevice) {
+        if (canvas.width !== BOARD_WIDTH || canvas.height !== BOARD_HEIGHT) {
+          canvas.width = BOARD_WIDTH;
+          canvas.height = BOARD_HEIGHT;
+        }
+        return;
+      }
+
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w <= 0 || h <= 0) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const targetW = Math.max(480, Math.min(1440, Math.round(w * dpr)));
+      const targetH = Math.max(320, Math.min(960, Math.round(h * dpr)));
+
+      if (Math.abs(canvas.width - targetW) > 2 || Math.abs(canvas.height - targetH) > 2) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    };
+
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(container);
+    window.addEventListener('resize', syncSize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncSize);
+    };
+  }, [isMobileDevice, isRotatedPortrait]);
 
   useEffect(() => {
     if (!rendererRef.current) {
@@ -103,8 +145,8 @@ export function LibraryCanvas({
     const nx = (e.clientX - rect.left) / rect.width;
     const ny = (e.clientY - rect.top) / rect.height;
 
-    const localX = (isRotatedPortrait ? ny : nx) * BOARD_WIDTH;
-    const localY = (isRotatedPortrait ? 1 - nx : ny) * BOARD_HEIGHT;
+    const localX = (isRotatedPortrait ? ny : nx) * canvas.width;
+    const localY = (isRotatedPortrait ? 1 - nx : ny) * canvas.height;
 
     const world = renderer.screenToWorld(localX, localY);
     const hit = hitTestBoard(world.x, world.y, snapshotRef.current);
@@ -117,8 +159,21 @@ export function LibraryCanvas({
   };
 
   return (
-    <div className="w-full max-w-[1100px] mx-auto px-2 sm:px-6 flex-1 flex items-center justify-center min-h-0 py-1.5 relative">
-      <div className="relative w-full aspect-[1000/620] max-h-[calc(100%-8px)] rounded-xl border-4 border-[#2e1c14] bg-[#2e1c14] shadow-[0_10px_0_rgba(28,18,12,0.35)] overflow-hidden">
+    <div
+      className={
+        isMobileDevice
+          ? 'w-full flex-1 flex items-center justify-center min-h-0 p-0 relative overflow-hidden'
+          : 'w-full max-w-[1100px] mx-auto px-2 sm:px-6 flex-1 flex items-center justify-center min-h-0 py-1.5 relative'
+      }
+    >
+      <div
+        ref={containerRef}
+        className={
+          isMobileDevice
+            ? 'relative w-full h-full bg-[#2a1911] overflow-hidden'
+            : 'relative w-full aspect-[1000/620] max-h-[calc(100%-8px)] rounded-xl border-4 border-[#2e1c14] bg-[#2e1c14] shadow-[0_10px_0_rgba(28,18,12,0.35)] overflow-hidden'
+        }
+      >
         <canvas
           ref={canvasRef}
           width={BOARD_WIDTH}
