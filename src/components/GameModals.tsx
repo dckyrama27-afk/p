@@ -54,6 +54,8 @@ export function GameModals({
     );
   }
 
+  const isMasak = snapshot.gameRoom === 'rumah_masak';
+
   if (snapshot.phase === 'SHIFT_SUMMARY') {
     const s = snapshot.stats;
     return (
@@ -65,33 +67,43 @@ export function GameModals({
               Shift {snapshot.shift} Selesai!
             </h2>
             <p className="text-sm text-stone-600">
-              Perpustakaan aman dan tertib. Reputasi dipulihkan +1 untuk shift berikutnya.
+              {isMasak
+                ? 'Dapur tertib dan antrean lancar. Reputasi dipulihkan +1 untuk shift berikutnya.'
+                : 'Perpustakaan aman dan tertib. Reputasi dipulihkan +1 untuk shift berikutnya.'}
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
-              <div className="text-stone-500 text-xs">Buku Terjual</div>
+              <div className="text-stone-500 text-xs">
+                {isMasak ? 'Hidangan Disajikan' : 'Buku Terjual'}
+              </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
                 {s.booksSold}
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
-              <div className="text-stone-500 text-xs">Buku Dirapikan</div>
+              <div className="text-stone-500 text-xs">
+                {isMasak ? 'Meja Dibersihkan' : 'Buku Dirapikan'}
+              </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
                 {s.booksTidied}
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
-              <div className="text-stone-500 text-xs">Pembaca Ditegur</div>
+              <div className="text-stone-500 text-xs">
+                {isMasak ? 'Tamu Dilayani' : 'Pembaca Ditegur'}
+              </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
                 {s.readersShushed}
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
-              <div className="text-stone-500 text-xs">Pencuri Dicegat</div>
+              <div className="text-stone-500 text-xs">
+                {isMasak ? 'Order Drive-Thru' : 'Pencuri Dicegat'}
+              </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
-                {s.thievesCaught}
+                {isMasak ? s.driveThruServed : s.thievesCaught}
               </div>
             </div>
           </div>
@@ -122,7 +134,9 @@ export function GameModals({
       <div className="fixed inset-0 z-40 bg-stone-950/70 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
         <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
           <div className="space-y-1">
-            <p className="text-xs font-bold text-red-700">Reputasi Perpustakaan Habis</p>
+            <p className="text-xs font-bold text-red-700">
+              {isMasak ? 'Reputasi Restoran Habis' : 'Reputasi Perpustakaan Habis'}
+            </p>
             <h2 className="font-display text-3xl font-bold text-[#1c1917]">Shift Dihentikan</h2>
             {snapshot.lastIncident && (
               <p className="text-sm text-stone-700">{snapshot.lastIncident}</p>
@@ -151,13 +165,15 @@ export function GameModals({
           </div>
 
           <div className="text-xs text-stone-600 flex flex-wrap gap-x-3 gap-y-1">
-            <span>Terjual: {t.booksSold}</span>
+            <span>{isMasak ? 'Disajikan' : 'Terjual'}: {t.booksSold}</span>
             <span>·</span>
-            <span>Dirapikan: {t.booksTidied}</span>
+            <span>{isMasak ? 'Meja Bersih' : 'Dirapikan'}: {t.booksTidied}</span>
             <span>·</span>
-            <span>Ditegur: {t.readersShushed}</span>
+            <span>{isMasak ? 'Tamu Meja' : 'Ditegur'}: {t.readersShushed}</span>
             <span>·</span>
-            <span>Pencuri Dicegat: {t.thievesCaught}</span>
+            <span>
+              {isMasak ? `Drive-Thru: ${t.driveThruServed}` : `Pencuri Dicegat: ${t.thievesCaught}`}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">

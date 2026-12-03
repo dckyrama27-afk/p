@@ -1,6 +1,9 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {
+  BellRing,
   BookOpen,
+  Car,
+  DoorOpen,
   Gamepad2,
   QrCode,
   ShieldAlert,
@@ -8,16 +11,19 @@ import {
   Sparkles,
   User,
   Users,
+  UtensilsCrossed,
   VolumeX,
 } from 'lucide-react';
-import {CHARACTER_PROFILES, DIFFICULTY_CONFIG} from '../game/constants';
-import type {CharacterId, Difficulty} from '../game/types';
+import {CHARACTER_PROFILES, DIFFICULTY_CONFIG, ROOM_PROFILES} from '../game/constants';
+import type {CharacterId, Difficulty, GameRoomId} from '../game/types';
 import {CharacterPreview} from './CharacterPreview';
 
 interface TitleScreenProps {
+  selectedRoom: GameRoomId;
   difficulty: Difficulty;
   highScore: number;
   preferredCharacter: CharacterId;
+  onSelectRoom: (r: GameRoomId) => void;
   onSelectDifficulty: (d: Difficulty) => void;
   onSelectCharacter: (c: CharacterId) => void;
   onStartSolo: () => void;
@@ -26,37 +32,70 @@ interface TitleScreenProps {
   onOpenSettings: () => void;
 }
 
-const TASKS = [
-  {
-    icon: BookOpen,
-    title: 'Cari Buku Pembeli',
-    description:
-      'Cek judul pesanan di meja kasir, ambil dari rak kategori yang sesuai, lalu serahkan sebelum pembeli bosan.',
-  },
-  {
-    icon: Sparkles,
-    title: 'Rapikan Buku Berantakan',
-    description:
-      'Bersihkan tumpukan buku yang berserakan di lorong dan meja agar pencarian di rak tetap cepat.',
-  },
-  {
-    icon: VolumeX,
-    title: 'Tegur Pembaca Berisik',
-    description:
-      'Awasi meja baca pusat. Segera tegur pengunjung yang ramai atau menelepon sebelum ketenangan turun.',
-  },
-  {
-    icon: ShieldAlert,
-    title: 'Cegat Pencuri Malam',
-    description:
-      'Saat malam tiba, waspadai pencuri yang mengendap di rak dan hentikan sebelum melewati gerbang keamanan.',
-  },
-];
+const TASKS_BY_ROOM: Record<
+  GameRoomId,
+  Array<{icon: typeof BookOpen; title: string; description: string}>
+> = {
+  rumah_buku: [
+    {
+      icon: BookOpen,
+      title: 'Cari Buku Pembeli',
+      description:
+        'Cek judul pesanan di meja kasir, ambil dari rak kategori yang sesuai, lalu serahkan sebelum pembeli bosan.',
+    },
+    {
+      icon: Sparkles,
+      title: 'Rapikan Buku Berantakan',
+      description:
+        'Bersihkan tumpukan buku yang berserakan di lorong dan meja agar pencarian di rak tetap cepat.',
+    },
+    {
+      icon: VolumeX,
+      title: 'Tegur Pembaca Berisik',
+      description:
+        'Awasi meja baca pusat. Segera tegur pengunjung yang ramai atau menelepon sebelum ketenangan turun.',
+    },
+    {
+      icon: ShieldAlert,
+      title: 'Cegat Pencuri Malam',
+      description:
+        'Saat malam tiba, waspadai pencuri yang mengendap di rak dan hentikan sebelum melewati gerbang keamanan.',
+    },
+  ],
+  rumah_masak: [
+    {
+      icon: UtensilsCrossed,
+      title: 'Masak Pesanan Dapur',
+      description:
+        'Ambil pesanan dari stasiun Grill, Wajan, Oven, Bento, Bar Minuman, atau Salad lalu sajikan di kasir dine-in.',
+    },
+    {
+      icon: Car,
+      title: 'Layani Antrian Drive-Thru',
+      description:
+        'Antarkan hidangan hangat ke loket Drive-Thru sebelum mobil & skuter menunggu terlalu lama (+Bonus Cepat).',
+    },
+    {
+      icon: Sparkles,
+      title: 'Bersihkan Meja Kotor',
+      description:
+        'Rapikan tumpukan piring kotor dan saus tumpah di area makan maupun sekitar stasiun dapur.',
+    },
+    {
+      icon: BellRing,
+      title: 'Layani Tamu Dine-In',
+      description:
+        'Suasana aman tanpa maling! Penuhi panggilan tamu meja makan yang butuh saus, tisu, atau tambahan minum.',
+    },
+  ],
+};
 
 export function TitleScreen({
+  selectedRoom,
   difficulty,
   highScore,
   preferredCharacter,
+  onSelectRoom,
   onSelectDifficulty,
   onSelectCharacter,
   onStartSolo,
@@ -65,21 +104,36 @@ export function TitleScreen({
   onOpenSettings,
 }: TitleScreenProps) {
   const [imgError, setImgError] = useState(false);
+  const activeRoom = ROOM_PROFILES[selectedRoom];
+  const tasks = TASKS_BY_ROOM[selectedRoom];
+
+  useEffect(() => {
+    setImgError(false);
+  }, [selectedRoom]);
 
   return (
     <div className="min-h-[100dvh] bg-[#ece2cf] text-[#1c1917] flex flex-col justify-between">
       {/* Top Bar: 3 clean zones */}
       <header className="w-full border-b-2 border-[#2e1c14] bg-[#faf5ea]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
-          <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#1e3a2f] whitespace-nowrap shrink-0">
-            Rumah Buku
-          </span>
+          <div className="flex items-center gap-2 whitespace-nowrap shrink-0">
+            <DoorOpen className="w-5 h-5" style={{color: activeRoom.accentColor}} />
+            <span
+              className="font-display text-xl sm:text-2xl font-bold tracking-tight"
+              style={{color: activeRoom.accentColor}}
+            >
+              {activeRoom.name}
+            </span>
+          </div>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-700">
+            <a href="#pilih-ruangan" className="hover:text-[#1e3a2f] whitespace-nowrap shrink-0">
+              Ruangan Game
+            </a>
             <a href="#mode-bermain" className="hover:text-[#1e3a2f] whitespace-nowrap shrink-0">
               Mode Bermain
             </a>
-            <a href="#tugas-pustakawan" className="hover:text-[#1e3a2f] whitespace-nowrap shrink-0">
+            <a href="#tugas-ruangan" className="hover:text-[#1e3a2f] whitespace-nowrap shrink-0">
               Tugas Utama
             </a>
             <span className="text-stone-300" aria-hidden="true">
@@ -93,25 +147,90 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onStartSolo}
-            className="px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-white bg-[#1e3a2f] hover:bg-[#162c24] rounded-lg pixel-btn whitespace-nowrap shrink-0 cursor-pointer"
+            style={{backgroundColor: activeRoom.accentColor}}
+            className="px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-white hover:opacity-95 rounded-lg pixel-btn whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Mulai Shift
+            Masuk {activeRoom.name}
           </button>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-8 flex-1 flex flex-col justify-center gap-6 sm:gap-8">
-        <section id="mode-bermain" className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-center gap-4 sm:gap-5">
+      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-7 flex-1 flex flex-col justify-center gap-5 sm:gap-6">
+        {/* Room Selector Hub */}
+        <section id="pilih-ruangan" aria-label="Pilih Ruangan Mini Game" className="space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm font-bold text-stone-700 uppercase tracking-wider">
+              Pilih Ruangan Mini Game (2 Ruangan Tersedia)
+            </div>
+            <span className="font-mono text-xs text-stone-600 sm:hidden">
+              Rekor: {highScore.toLocaleString('id-ID')}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {(['rumah_buku', 'rumah_masak'] as GameRoomId[]).map((roomId) => {
+              const room = ROOM_PROFILES[roomId];
+              const isSelected = selectedRoom === roomId;
+              const RoomIcon = roomId === 'rumah_masak' ? UtensilsCrossed : BookOpen;
+              return (
+                <button
+                  key={roomId}
+                  type="button"
+                  onClick={() => onSelectRoom(roomId)}
+                  className={`p-3.5 sm:p-4 rounded-xl border-2 text-left transition-all cursor-pointer flex items-start gap-3.5 ${
+                    isSelected
+                      ? 'bg-[#faf5ea] border-[#1c120d] shadow-[0_4px_0_#1c120d]'
+                      : 'bg-[#f4ecdc] border-stone-400 hover:bg-[#faf5ea] hover:border-stone-600'
+                  }`}
+                >
+                  <div
+                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg border-2 border-[#1c120d] flex items-center justify-center text-white shrink-0"
+                    style={{backgroundColor: room.accentColor}}
+                  >
+                    <RoomIcon className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-bold text-stone-600">
+                        {room.roomNumber} · {room.subtitle}
+                      </span>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
+                          isSelected
+                            ? 'bg-amber-200 border-[#1c120d] text-[#1c120d]'
+                            : 'bg-white border-stone-300 text-stone-600'
+                        }`}
+                      >
+                        {isSelected ? 'Ruangan Aktif' : 'Pilih Ruang'}
+                      </span>
+                    </div>
+                    <div className="font-display text-xl sm:text-2xl font-bold text-[#1c1917] leading-tight">
+                      {room.name}
+                    </div>
+                    <p className="text-xs text-stone-600 leading-snug line-clamp-2">
+                      {room.description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section
+          id="mode-bermain"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-7 items-stretch"
+        >
+          <div className="lg:col-span-7 flex flex-col justify-center gap-4">
             <div>
-              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#1c1917] leading-[1.08]">
-                Kelola Perpustakaan dari Pagi hingga Jaga Malam.
+              <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#1c1917] leading-[1.08]">
+                {activeRoom.headline}
               </h1>
             </div>
 
             {/* Character & Difficulty Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="bg-[#faf5ea] pixel-panel rounded-xl p-3.5 space-y-2">
                 <div className="text-xs font-bold text-stone-700">Pilih Karakter Anda</div>
                 <div className="grid grid-cols-2 gap-2">
@@ -192,7 +311,8 @@ export function TitleScreen({
               <button
                 type="button"
                 onClick={onStartSolo}
-                className="p-3.5 rounded-xl bg-[#1e3a2f] hover:bg-[#162c24] text-white pixel-btn text-left flex flex-col gap-1 cursor-pointer"
+                style={{backgroundColor: activeRoom.accentColor}}
+                className="p-3.5 rounded-xl hover:opacity-95 text-white pixel-btn text-left flex flex-col gap-1 cursor-pointer"
               >
                 <div className="flex items-center justify-between">
                   <User className="w-5 h-5 text-amber-300" />
@@ -205,7 +325,7 @@ export function TitleScreen({
               <button
                 type="button"
                 onClick={onOpenCoopBarcode}
-                className="p-3.5 rounded-xl bg-[#9a3412] hover:bg-[#7c2d12] text-white pixel-btn text-left flex flex-col gap-1 cursor-pointer"
+                className="p-3.5 rounded-xl bg-[#78350f] hover:bg-[#5c280b] text-white pixel-btn text-left flex flex-col gap-1 cursor-pointer"
               >
                 <div className="flex items-center justify-between">
                   <QrCode className="w-5 h-5 text-amber-200" />
@@ -234,37 +354,37 @@ export function TitleScreen({
             </div>
           </div>
 
-          {/* Right Column: Showcase */}
+          {/* Right Column: Room Showcase */}
           <div className="lg:col-span-5">
-            <div className="h-full min-h-[300px] rounded-xl overflow-hidden pixel-panel bg-[#2e1c14] relative flex flex-col">
+            <div className="h-full min-h-[280px] rounded-xl overflow-hidden pixel-panel bg-[#2e1c14] relative flex flex-col">
               <div className="relative flex-1 min-h-[240px] overflow-hidden">
                 {!imgError ? (
                   <img
-                    src="/assets/aistudio/Gemini_Generated_Image_ykb7wlykb7wlykb7__1__fe734a2a.jpg"
-                    alt="Karakter Rama (Helio) dan Nona (Lune) bergaya detail realis"
+                    src={activeRoom.showcaseImage}
+                    alt={`Suasana ${activeRoom.name} bersama Rama (Helio) dan Nona (Lune)`}
                     referrerPolicy="no-referrer"
                     onError={() => setImgError(true)}
                     className="w-full h-full object-cover object-top"
                   />
                 ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#1e3a2f] to-[#4a2e20] flex items-center justify-center p-6 text-amber-100">
+                  <div className="w-full h-full bg-gradient-to-br from-[#1e3a2f] to-[#7c2d12] flex items-center justify-center p-6 text-amber-100">
                     <Gamepad2 className="w-12 h-12" />
                   </div>
                 )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1c120d] via-[#1c120d]/70 to-transparent p-4 text-white">
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1c120d] via-[#1c120d]/75 to-transparent p-4 text-white">
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold text-amber-300">Duo Pustakawan</p>
+                      <p className="text-xs font-semibold text-amber-300">
+                        {activeRoom.roomNumber} · {activeRoom.name}
+                      </p>
                       <p className="font-display text-xl font-bold">
                         Rama (Helio) &amp; Nona (Lune)
                       </p>
-                      <p className="text-xs text-stone-200">
-                        Kamera 2.5D dinamis dengan siklus pencahayaan pagi hingga malam.
-                      </p>
+                      <p className="text-xs text-stone-200">{activeRoom.showcaseSubtitle}</p>
                     </div>
                     <div className="flex items-center gap-1 bg-[#faf5ea]/95 px-2.5 py-1.5 rounded-lg border-2 border-[#1c120d] shrink-0">
-                      <CharacterPreview characterId="rama" animate size={42} />
-                      <CharacterPreview characterId="nona" animate size={42} />
+                      <CharacterPreview characterId="rama" animate size={40} />
+                      <CharacterPreview characterId="nona" animate size={40} />
                     </div>
                   </div>
                 </div>
@@ -273,10 +393,10 @@ export function TitleScreen({
           </div>
         </section>
 
-        {/* 4 Core Gameplay Tasks */}
-        <section id="tugas-pustakawan" aria-label="Empat Tugas Utama Pustakawan">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {TASKS.map((task, idx) => {
+        {/* 4 Core Gameplay Tasks per Room */}
+        <section id="tugas-ruangan" aria-label={`Empat Tugas Utama ${activeRoom.name}`}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {tasks.map((task, idx) => {
               const Icon = task.icon;
               return (
                 <div
@@ -285,7 +405,11 @@ export function TitleScreen({
                 >
                   <div className="flex items-center justify-between text-stone-600 text-xs font-mono font-bold">
                     <span>0{idx + 1}</span>
-                    <Icon className="w-4 h-4 text-[#1e3a2f]" aria-hidden="true" />
+                    <Icon
+                      className="w-4 h-4"
+                      style={{color: activeRoom.accentColor}}
+                      aria-hidden="true"
+                    />
                   </div>
                   <h2 className="font-display text-lg font-bold text-[#1c1917]">{task.title}</h2>
                   <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">

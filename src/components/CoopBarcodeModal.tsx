@@ -1,9 +1,15 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import QRCode from 'qrcode';
 import {Camera, Check, Copy, Download, QrCode, Users, X} from 'lucide-react';
-import {CHARACTER_PROFILES, DIFFICULTY_CONFIG} from '../game/constants';
+import {CHARACTER_PROFILES, DIFFICULTY_CONFIG, ROOM_PROFILES} from '../game/constants';
 import type {TransportMode} from '../game/multiplayerClient';
-import type {CharacterId, Difficulty, PlayerSlotId, RoomLobbyState} from '../game/types';
+import type {
+  CharacterId,
+  Difficulty,
+  GameRoomId,
+  PlayerSlotId,
+  RoomLobbyState,
+} from '../game/types';
 import {CharacterPreview} from './CharacterPreview';
 
 interface CoopBarcodeModalProps {
@@ -14,11 +20,16 @@ interface CoopBarcodeModalProps {
   transportMode: TransportMode;
   joiningRoomCode: string | null;
   errorMsg: string | null;
+  preferredRoom: GameRoomId;
   preferredCharacter: CharacterId;
   preferredDifficulty: Difficulty;
   onCreateRoom: () => Promise<void> | void;
   onJoinRoom: (code: string) => Promise<void> | void;
-  onUpdateLobbyConfig: (cfg: {difficulty?: Difficulty; characterId?: CharacterId}) => void;
+  onUpdateLobbyConfig: (cfg: {
+    gameRoom?: GameRoomId;
+    difficulty?: Difficulty;
+    characterId?: CharacterId;
+  }) => void;
   onStartCoop: () => void;
   onClose: () => void;
 }
@@ -103,6 +114,7 @@ export function CoopBarcodeModal({
   transportMode,
   joiningRoomCode,
   errorMsg,
+  preferredRoom,
   preferredCharacter,
   preferredDifficulty,
   onCreateRoom,
@@ -327,7 +339,8 @@ export function CoopBarcodeModal({
                   {CHARACTER_PROFILES[preferredCharacter].displayName}
                 </div>
                 <div className="text-xs text-stone-600">
-                  Tempo: {DIFFICULTY_CONFIG[preferredDifficulty].label}
+                  {ROOM_PROFILES[preferredRoom].roomNumber}: {ROOM_PROFILES[preferredRoom].name} ·{' '}
+                  {DIFFICULTY_CONFIG[preferredDifficulty].label}
                 </div>
               </div>
             </div>
@@ -548,6 +561,32 @@ export function CoopBarcodeModal({
                       Ganti
                     </button>
                   )}
+                </div>
+
+                {/* Room Selector (Host) */}
+                <div className="pt-1 space-y-1.5">
+                  <div className="text-xs font-bold text-stone-600">Ruangan Mini Game</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['rumah_buku', 'rumah_masak'] as GameRoomId[]).map((rid) => {
+                      const active = lobby.gameRoom === rid;
+                      const prof = ROOM_PROFILES[rid];
+                      return (
+                        <button
+                          key={rid}
+                          type="button"
+                          disabled={playerSlot !== 'p1'}
+                          onClick={() => onUpdateLobbyConfig({gameRoom: rid})}
+                          className={`py-1.5 px-2.5 rounded text-xs font-bold border cursor-pointer disabled:cursor-default ${
+                            active
+                              ? 'bg-[#1e3a2f] text-white border-[#1e3a2f]'
+                              : 'bg-white text-stone-700 border-stone-300'
+                          }`}
+                        >
+                          {prof.roomNumber} · {prof.name}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* Difficulty Selector (Host) */}

@@ -14,6 +14,7 @@ import type {
   CharacterId,
   ChatMessage,
   Difficulty,
+  GameRoomId,
   GameSettings,
   GameSnapshot,
   GenreId,
@@ -357,6 +358,11 @@ export default function App() {
     });
   };
 
+  const handleSelectRoom = (r: GameRoomId) => {
+    localEngineRef.current?.setGameRoom(r);
+    commitSnapshot(localEngineRef.current!.getSnapshot());
+  };
+
   const handleSelectDifficulty = (d: Difficulty) => {
     localEngineRef.current?.setDifficulty(d);
     commitSnapshot(localEngineRef.current!.getSnapshot());
@@ -371,18 +377,23 @@ export default function App() {
     mpRef.current?.disconnect();
     setLobby(null);
     setMySlot('p1');
+    const selectedRoom = hudSnapshot.gameRoom;
     setChatMessages([
       {
         id: `sys_${Date.now()}`,
         senderSlot: 'system',
         senderName: 'Sistem',
-        text: 'Shift dimulai! Gunakan Live Chat untuk catatan cepat atau sapaan.',
+        text:
+          selectedRoom === 'rumah_masak'
+            ? 'Shift Rumah Masak dimulai! Cek antrean Kasir & Drive-Thru.'
+            : 'Shift Rumah Buku dimulai! Gunakan Live Chat untuk catatan cepat.',
         createdAt: Date.now(),
       },
     ]);
     setUnreadChatCount(0);
     setChatOpen(false);
     localEngineRef.current?.startNewGame({
+      gameRoom: selectedRoom,
       difficulty: hudSnapshot.difficulty,
       mode: 'solo',
       p1Character: settings.preferredCharacter,
@@ -395,6 +406,7 @@ export default function App() {
     mpRef.current?.disconnect();
     setLobby(null);
     setMySlot('p1');
+    const selectedRoom = hudSnapshot.gameRoom;
     setChatMessages([
       {
         id: `sys_${Date.now()}`,
@@ -409,6 +421,7 @@ export default function App() {
     const p1Char = settings.preferredCharacter;
     const p2Char: CharacterId = p1Char === 'rama' ? 'nona' : 'rama';
     localEngineRef.current?.startNewGame({
+      gameRoom: selectedRoom,
       difficulty: hudSnapshot.difficulty,
       mode: 'local_coop',
       p1Character: p1Char,
@@ -550,8 +563,14 @@ export default function App() {
       {kind: 'dropBook', bookId},
     );
 
-  const handleHighlightCustomerShelf = (_shelfId: GenreId, customerId: string) => {
-    handleCustomerClick(customerId);
+  const handleHighlightCustomerShelf = (shelfId: GenreId, customerId: string) => {
+    if (showJoystick) return;
+    if (snapshotRef.current.mode === 'online_coop') {
+      handleCustomerClick(customerId);
+    } else {
+      localEngineRef.current?.highlightStation(shelfId);
+      handleCustomerClick(customerId);
+    }
   };
 
   const handleAnalogMove = (vx: number, vy: number) => {
@@ -581,9 +600,11 @@ export default function App() {
     <>
       {hudSnapshot.phase === 'TITLE_MENU' ? (
         <TitleScreen
+          selectedRoom={hudSnapshot.gameRoom}
           difficulty={hudSnapshot.difficulty}
           highScore={hudSnapshot.highScore}
           preferredCharacter={settings.preferredCharacter}
+          onSelectRoom={handleSelectRoom}
           onSelectDifficulty={handleSelectDifficulty}
           onSelectCharacter={handleSelectCharacter}
           onStartSolo={handleStartSolo}
@@ -645,6 +666,7 @@ export default function App() {
 
             <LiveChatPanel
               open={chatOpen}
+              gameRoom={hudSnapshot.gameRoom}
               messages={chatMessages}
               mode={hudSnapshot.mode}
               mySlot={mySlot}
@@ -658,6 +680,7 @@ export default function App() {
           <GameHudBottom
             snapshot={hudSnapshot}
             mySlot={mySlot}
+            joystickOnly={showJoystick}
             onDropBook={handleDropBook}
             onHighlightCustomerShelf={handleHighlightCustomerShelf}
           />
@@ -696,12 +719,17 @@ export default function App() {
         transportMode={transportMode}
         joiningRoomCode={joiningRoomCode}
         errorMsg={coopError}
+        preferredRoom={hudSnapshot.gameRoom}
         preferredCharacter={settings.preferredCharacter}
         preferredDifficulty={hudSnapshot.difficulty}
         onCreateRoom={() => {
           setCoopError(null);
           setJoiningRoomCode(null);
-          return mpRef.current?.createRoom(hudSnapshot.difficulty, settings.preferredCharacter);
+          return mpRef.current?.createRoom(
+            hudSnapshot.difficulty,
+            settings.preferredCharacter,
+            hudSnapshot.gameRoom,
+          );
         }}
         onJoinRoom={(code) => {
           setCoopError(null);

@@ -12,8 +12,8 @@ import {
   Sunset,
   X,
 } from 'lucide-react';
-import {SHELF_MAP} from '../game/constants';
-import type {DayPhase, GameSnapshot, GenreId, PlayerSlotId} from '../game/types';
+import {ROOM_PROFILES, SHELF_MAP} from '../game/constants';
+import type {DayPhase, GameRoomId, GameSnapshot, GenreId, PlayerSlotId} from '../game/types';
 
 interface GameHudTopProps {
   snapshot: GameSnapshot;
@@ -36,7 +36,15 @@ function formatTime(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
-function DayPhaseBadge({dayPhase, clockLabel}: {dayPhase: DayPhase; clockLabel: string}) {
+function DayPhaseBadge({
+  dayPhase,
+  clockLabel,
+  gameRoom,
+}: {
+  dayPhase: DayPhase;
+  clockLabel: string;
+  gameRoom: GameRoomId;
+}) {
   const isNight = dayPhase === 'MALAM';
   const Icon = dayPhase === 'MALAM' ? Moon : dayPhase === 'SORE' ? Sunset : Sun;
   const label =
@@ -61,7 +69,12 @@ function DayPhaseBadge({dayPhase, clockLabel}: {dayPhase: DayPhase; clockLabel: 
       />
       <span className="font-mono tabular-nums">{clockLabel}</span>
       <span className="hidden xs:inline sm:inline">· {label}</span>
-      {isNight && <span className="hidden xl:inline text-red-700">· Waspada Pencuri</span>}
+      {isNight && gameRoom === 'rumah_buku' && (
+        <span className="hidden xl:inline text-red-700">· Waspada Pencuri</span>
+      )}
+      {isNight && gameRoom === 'rumah_masak' && (
+        <span className="hidden xl:inline text-amber-800">· Ramai Malam</span>
+      )}
     </div>
   );
 }
@@ -88,13 +101,20 @@ export function GameHudTop({
       <div className="max-w-[1280px] mx-auto px-2 sm:px-5 h-10 sm:h-13 flex items-center justify-between gap-2">
         {/* Zone 1: Brand + Day/Night Clock + Shift Timer */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-          <span className="font-display text-sm sm:text-xl font-bold text-[#1e3a2f] whitespace-nowrap shrink-0 hidden sm:inline">
-            Rumah Buku
+          <span
+            className="font-display text-sm sm:text-xl font-bold whitespace-nowrap shrink-0 hidden sm:inline"
+            style={{color: ROOM_PROFILES[snapshot.gameRoom].accentColor}}
+          >
+            {ROOM_PROFILES[snapshot.gameRoom].name}
           </span>
           <span aria-hidden="true" className="text-stone-400 hidden sm:inline">
             ·
           </span>
-          <DayPhaseBadge dayPhase={snapshot.dayPhase} clockLabel={snapshot.clockLabel} />
+          <DayPhaseBadge
+            dayPhase={snapshot.dayPhase}
+            clockLabel={snapshot.clockLabel}
+            gameRoom={snapshot.gameRoom}
+          />
           <span aria-hidden="true" className="text-stone-400">
             ·
           </span>
@@ -241,6 +261,7 @@ export function GameHudTop({
 interface GameHudBottomProps {
   snapshot: GameSnapshot;
   mySlot: PlayerSlotId;
+  joystickOnly: boolean;
   onDropBook: (playerId: PlayerSlotId, bookId: string) => void;
   onHighlightCustomerShelf: (shelfId: GenreId, customerId: string) => void;
 }
@@ -248,6 +269,7 @@ interface GameHudBottomProps {
 export function GameHudBottom({
   snapshot,
   mySlot,
+  joystickOnly,
   onDropBook,
   onHighlightCustomerShelf,
 }: GameHudBottomProps) {
@@ -257,11 +279,12 @@ export function GameHudBottom({
     snapshot.mode !== 'solo'
       ? snapshot.players.find((p) => p.id !== myPlayer?.id)
       : undefined;
+  const isMasak = snapshot.gameRoom === 'rumah_masak';
 
   return (
     <footer className="w-full bg-[#faf5ea] border-t-2 border-[#2e1c14] shrink-0 relative z-30">
       <div className="max-w-[1280px] mx-auto px-2 sm:px-6 h-9 sm:h-auto sm:py-1.5 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
-        {/* Player Satchels */}
+        {/* Player Satchels / Tray */}
         <div className="flex items-center gap-2 shrink-0">
           {myPlayer && (
             <div className="flex items-center gap-1.5">
@@ -288,14 +311,16 @@ export function GameHudBottom({
                         <span className="font-bold text-stone-900 whitespace-nowrap">
                           {book.title}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => onDropBook(myPlayer.id, book.id)}
-                          aria-label={`Letakkan ${book.title}`}
-                          className="text-stone-400 hover:text-red-700 cursor-pointer"
-                        >
-                          <X className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                        </button>
+                        {!joystickOnly && (
+                          <button
+                            type="button"
+                            onClick={() => onDropBook(myPlayer.id, book.id)}
+                            aria-label={`Letakkan ${book.title}`}
+                            className="text-stone-400 hover:text-red-700 cursor-pointer"
+                          >
+                            <X className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -316,10 +341,10 @@ export function GameHudBottom({
           )}
         </div>
 
-        {/* Active Customer Queue */}
+        {/* Active Customer & Drive-Thru Queue */}
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="text-[11px] sm:text-xs font-bold text-stone-600 whitespace-nowrap">
-            Kasir:
+            {isMasak ? 'Order:' : 'Kasir:'}
           </span>
           {waiting.length === 0 ? (
             <span className="text-[11px] sm:text-xs text-stone-500 whitespace-nowrap">
@@ -332,7 +357,28 @@ export function GameHudBottom({
                 const ready = snapshot.players.some((p) =>
                   p.carriedBooks.some((b) => b.id === c.wantedBook.id),
                 );
-                return (
+                const isDt = c.channel === 'drivethru';
+                return joystickOnly ? (
+                  <div
+                    key={c.id}
+                    className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded border text-[11px] sm:text-xs whitespace-nowrap pointer-events-none ${
+                      ready
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
+                        : isDt
+                          ? 'bg-amber-50 border-amber-400 text-amber-950'
+                          : 'bg-white border-stone-400 text-stone-800'
+                    }`}
+                  >
+                    <span
+                      className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
+                      style={{backgroundColor: shelf.color}}
+                    />
+                    {isDt && <span className="font-mono font-bold text-[10px] text-amber-800">DT</span>}
+                    <span>{c.wantedBook.title}</span>
+                    <span className="text-stone-400">·</span>
+                    <span className="text-stone-600">{shelf.shortLabel}</span>
+                  </div>
+                ) : (
                   <button
                     key={c.id}
                     type="button"
@@ -340,13 +386,16 @@ export function GameHudBottom({
                     className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded border text-[11px] sm:text-xs cursor-pointer whitespace-nowrap ${
                       ready
                         ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
-                        : 'bg-white border-stone-400 text-stone-800 hover:bg-stone-100'
+                        : isDt
+                          ? 'bg-amber-50 border-amber-400 text-amber-950 hover:bg-amber-100'
+                          : 'bg-white border-stone-400 text-stone-800 hover:bg-stone-100'
                     }`}
                   >
                     <span
                       className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
                       style={{backgroundColor: shelf.color}}
                     />
+                    {isDt && <span className="font-mono font-bold text-[10px] text-amber-800">DT</span>}
                     <span>{c.wantedBook.title}</span>
                     <span className="text-stone-400">·</span>
                     <span className="text-stone-600">{shelf.shortLabel}</span>

@@ -1,9 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {MessageSquare, Send, X} from 'lucide-react';
-import type {ChatMessage, GameMode, PlayerSlotId} from '../game/types';
+import type {ChatMessage, GameMode, GameRoomId, PlayerSlotId} from '../game/types';
 
 interface LiveChatPanelProps {
   open: boolean;
+  gameRoom: GameRoomId;
   messages: ChatMessage[];
   mode: GameMode;
   mySlot: PlayerSlotId;
@@ -13,11 +14,19 @@ interface LiveChatPanelProps {
   onSend: (text: string, asSlot?: PlayerSlotId) => void;
 }
 
-const QUICK_PHRASES = [
+const BUKU_PHRASES = [
   'Tolong kasir!',
   'Ada pencuri!',
   'Meja berisik!',
   'Aku ambil buku',
+  'Mantap!',
+];
+
+const MASAK_PHRASES = [
+  'Tolong kasir!',
+  'Cek Drive-Thru!',
+  'Meja kotor!',
+  'Aku masak dulu',
   'Mantap!',
 ];
 
@@ -30,6 +39,7 @@ function formatChatTime(ts: number): string {
 
 export function LiveChatPanel({
   open,
+  gameRoom,
   messages,
   mode,
   mySlot,
@@ -38,6 +48,7 @@ export function LiveChatPanel({
   onToggleOpen,
   onSend,
 }: LiveChatPanelProps) {
+  const quickPhrases = gameRoom === 'rumah_masak' ? MASAK_PHRASES : BUKU_PHRASES;
   const [draft, setDraft] = useState('');
   const [localSender, setLocalSender] = useState<PlayerSlotId>(mySlot);
   const [recentBannerMsg, setRecentBannerMsg] = useState<ChatMessage | null>(null);
@@ -186,7 +197,7 @@ export function LiveChatPanel({
 
       {/* Quick Callout Chips */}
       <div className="px-2 py-1.5 border-t border-stone-300 bg-[#faf5ea] flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
-        {QUICK_PHRASES.map((phrase) => (
+        {quickPhrases.map((phrase) => (
           <button
             key={phrase}
             type="button"

@@ -5,6 +5,7 @@ import type {
   CharacterId,
   ChatMessage,
   Difficulty,
+  GameRoomId,
   GameSnapshot,
   GenreId,
   PlayerSlotId,
@@ -326,11 +327,15 @@ export class MultiplayerClient {
     });
   }
 
-  public async createRoom(difficulty: Difficulty, characterId: CharacterId) {
+  public async createRoom(
+    difficulty: Difficulty,
+    characterId: CharacterId,
+    gameRoom: GameRoomId = 'rumah_buku',
+  ) {
     this.cleanupHostedAndP2p();
     const wsOk = await this.tryConnectWs(1000);
     if (wsOk) {
-      this.sendWs({type: 'room:create', difficulty, characterId});
+      this.sendWs({type: 'room:create', difficulty, characterId, gameRoom});
       return;
     }
 
@@ -352,10 +357,12 @@ export class MultiplayerClient {
 
     const p2Char: CharacterId = characterId === 'rama' ? 'nona' : 'rama';
     const engine = new LibraryGameEngine();
+    engine.setGameRoom(gameRoom);
     engine.setDifficulty(difficulty);
 
     const lobby: RoomLobbyState = {
       roomCode: code,
+      gameRoom,
       difficulty,
       p1Connected: true,
       p2Connected: false,
@@ -680,6 +687,7 @@ export class MultiplayerClient {
     if (!this.hostEngine || !this.hostLobby) return;
     this.hostLobby.started = true;
     this.hostEngine.startNewGame({
+      gameRoom: this.hostLobby.gameRoom,
       difficulty: this.hostLobby.difficulty,
       mode: 'online_coop',
       p1Character: this.hostLobby.p1Character,
@@ -747,12 +755,20 @@ export class MultiplayerClient {
       this.hostEngine.triggerNearestInteraction(playerId);
   }
 
-  public updateLobbyConfig(config: {difficulty?: Difficulty; characterId?: CharacterId}) {
+  public updateLobbyConfig(config: {
+    gameRoom?: GameRoomId;
+    difficulty?: Difficulty;
+    characterId?: CharacterId;
+  }) {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'lobby:config', ...config});
       return;
     }
     if (this.hostRole === 'p1' && this.hostLobby && this.hostEngine) {
+      if (config.gameRoom) {
+        this.hostLobby.gameRoom = config.gameRoom;
+        this.hostEngine.setGameRoom(config.gameRoom);
+      }
       if (config.difficulty) {
         this.hostLobby.difficulty = config.difficulty;
         this.hostEngine.setDifficulty(config.difficulty);

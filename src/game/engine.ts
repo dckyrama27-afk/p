@@ -4,18 +4,28 @@ import {
   BOARD_WIDTH,
   BOOK_CATALOG,
   CHARACTER_PROFILES,
+  COOKING_MESS_SPOTS,
   COUNTER_INTERACT_POS,
   CUSTOMER_QUEUE_SLOTS,
   DIFFICULTY_CONFIG,
+  DINER_CALL_PHRASES,
+  DRIVETHRU_INTERACT_POS,
+  DRIVETHRU_QUEUE_SLOTS,
   ENTRANCE_POS,
+  getStationsForRoom,
   HAIR_COLORS,
+  MASAK_COUNTER_INTERACT_POS,
+  MASAK_COUNTER_QUEUE_SLOTS,
+  MASAK_ENTRANCE_POS,
+  MENU_CATALOG,
   MESS_SPAWN_SPOTS,
   NOISE_PHRASES,
   P1_START_POS,
   P2_START_POS,
   READING_SEATS,
-  SHELVES,
   SHELF_MAP,
+  SHELVES,
+  VEHICLE_COLORS,
   VISITOR_NAMES,
 } from './constants.ts';
 import type {
@@ -26,6 +36,7 @@ import type {
   FloatingFeedback,
   GameMode,
   GamePhase,
+  GameRoomId,
   GameSnapshot,
   GenreId,
   LibrarianState,
@@ -34,7 +45,11 @@ import type {
   ShiftStats,
 } from './types.ts';
 
-const HIGH_SCORE_KEY = 'lentera_pustaka_high_score_v1';
+function highScoreKey(room: GameRoomId): string {
+  return room === 'rumah_masak'
+    ? 'rumah_masak_high_score_v1'
+    : 'lentera_pustaka_high_score_v1';
+}
 
 function emptyStats(): ShiftStats {
   return {
@@ -42,25 +57,26 @@ function emptyStats(): ShiftStats {
     booksTidied: 0,
     readersShushed: 0,
     thievesCaught: 0,
+    driveThruServed: 0,
     stolenBooksLost: 0,
     angryCustomers: 0,
   };
 }
 
-function loadHighScore(): number {
+function loadHighScore(room: GameRoomId): number {
   try {
     if (typeof localStorage === 'undefined') return 0;
-    const raw = localStorage.getItem(HIGH_SCORE_KEY);
+    const raw = localStorage.getItem(highScoreKey(room));
     return raw ? Math.max(0, parseInt(raw, 10) || 0) : 0;
   } catch {
     return 0;
   }
 }
 
-function saveHighScore(score: number) {
+function saveHighScore(room: GameRoomId, score: number) {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(HIGH_SCORE_KEY, String(score));
+    localStorage.setItem(highScoreKey(room), String(score));
   } catch {
     // Ignore storage errors
   }
@@ -135,7 +151,26 @@ export class LibraryGameEngine {
   };
 
   constructor() {
-    this.state = this.createInitialState('normal', 'solo', 'TITLE_MENU', 'rama', 'nona');
+    this.state = this.createInitialState(
+      'rumah_buku',
+      'normal',
+      'solo',
+      'TITLE_MENU',
+      'rama',
+      'nona',
+    );
+  }
+
+  private get isMasak(): boolean {
+    return this.state.gameRoom === 'rumah_masak';
+  }
+
+  private get entrancePos() {
+    return this.isMasak ? MASAK_ENTRANCE_POS : ENTRANCE_POS;
+  }
+
+  private get counterPos() {
+    return this.isMasak ? MASAK_COUNTER_INTERACT_POS : COUNTER_INTERACT_POS;
   }
 
   private nextId(prefix: string): string {
@@ -144,6 +179,7 @@ export class LibraryGameEngine {
   }
 
   private createInitialState(
+    gameRoom: GameRoomId,
     difficulty: Difficulty,
     mode: GameMode,
     phase: GamePhase,
@@ -159,6 +195,7 @@ export class LibraryGameEngine {
 
     return {
       phase,
+      gameRoom,
       mode,
       difficulty,
       shift: 1,
@@ -168,7 +205,7 @@ export class LibraryGameEngine {
       dayPhase,
       clockLabel,
       score: 0,
-      highScore: loadHighScore(),
+      highScore: loadHighScore(gameRoom),
       combo: 1,
       comboTimer: 0,
       reputation: 5,
@@ -206,6 +243,11 @@ export class LibraryGameEngine {
     };
   }
 
+  public setGameRoom(gameRoom: GameRoomId) {
+    this.state.gameRoom = gameRoom;
+    this.state.highScore = loadHighScore(gameRoom);
+  }
+
   public setDifficulty(difficulty: Difficulty) {
     this.state.difficulty = difficulty;
     const cfg = DIFFICULTY_CONFIG[difficulty];
@@ -214,30 +256,39 @@ export class LibraryGameEngine {
   }
 
   public startNewGame(options?: {
+    gameRoom?: GameRoomId;
     difficulty?: Difficulty;
     mode?: GameMode;
     p1Character?: CharacterId;
     p2Character?: CharacterId;
   }) {
+    const room = options?.gameRoom ?? this.state.gameRoom ?? 'rumah_buku';
     const diff = options?.difficulty ?? this.state.difficulty;
     const mode = options?.mode ?? this.state.mode;
     const p1Char = options?.p1Character ?? this.state.players[0]?.characterId ?? 'rama';
     const p2Char = options?.p2Character ?? this.state.players[1]?.characterId ?? 'nona';
 
-    this.state = this.createInitialState(diff, mode, 'PLAYING', p1Char, p2Char);
+    this.state = this.createInitialState(room, diff, mode, 'PLAYING', p1Char, p2Char);
     this.manualMoveTargets = {p1: null, p2: null};
     this.analogMoveByPlayer = {p1: {vx: 0, vy: 0}, p2: {vx: 0, vy: 0}};
     this.pressedKeysByPlayer = {p1: new Set(), p2: new Set()};
     this.nightAnnounced = false;
 
     // Calm, uncrowded opening regardless of difficulty
-    this.customerSpawnTimer = 3.8;
+    this.customerSpawnTimer = 3.4;
     this.visitorSpawnTimer = 2.6;
     this.messSpawnTimer = 11.5;
 
-    this.state.players[0].speechBubble = 'Selamat pagi! Perpustakaan dibuka.';
+    this.state.players[0].speechBubble =
+      room === 'rumah_masak'
+        ? 'Selamat pagi! Dapur & Drive-Thru dibuka.'
+        : 'Selamat pagi! Perpustakaan dibuka.';
     this.state.players[0].speechTimer = 2.2;
     this.spawnVisitor('READER');
+    if (room === 'rumah_masak') {
+      // Spawn one early vehicle approaching Drive-Thru so players immediately see the lane
+      this.spawnCustomer('drivethru');
+    }
   }
 
   public startNextShift() {
@@ -281,6 +332,9 @@ export class LibraryGameEngine {
     this.visitorSpawnTimer = 2.4;
     this.messSpawnTimer = 10.0;
     this.spawnVisitor('READER');
+    if (this.isMasak) {
+      this.spawnCustomer('drivethru');
+    }
   }
 
   public togglePause() {
@@ -295,6 +349,7 @@ export class LibraryGameEngine {
     const p1Char = this.state.players[0]?.characterId ?? 'rama';
     const p2Char = this.state.players[1]?.characterId ?? 'nona';
     this.state = this.createInitialState(
+      this.state.gameRoom,
       this.state.difficulty,
       'solo',
       'TITLE_MENU',
@@ -307,6 +362,10 @@ export class LibraryGameEngine {
 
   private getPlayer(playerId: PlayerSlotId): LibrarianState | undefined {
     return this.state.players.find((p) => p.id === playerId) ?? this.state.players[0];
+  }
+
+  public highlightStation(stationId: GenreId | null) {
+    this.state.highlightedShelfId = stationId;
   }
 
   public setKeyState(playerId: PlayerSlotId, key: string, isDown: boolean) {
@@ -352,9 +411,10 @@ export class LibraryGameEngine {
     const lib = this.getPlayer(playerId);
     if (!lib) return;
     lib.activeTask = null;
+    const maxY = this.isMasak && x > 520 ? 485 : 558;
     this.manualMoveTargets[lib.id] = {
       x: clamp(x, 122, 878),
-      y: clamp(y, 120, 560),
+      y: clamp(y, 120, maxY),
     };
   }
 
@@ -375,7 +435,7 @@ export class LibraryGameEngine {
       targetY: shelf.interactY,
       duration: searchDuration,
       elapsed: 0,
-      label: `Mencari di ${shelf.shortLabel}`,
+      label: this.isMasak ? `Menyiapkan ${shelf.shortLabel}` : `Mencari di ${shelf.shortLabel}`,
     };
   }
 
@@ -386,23 +446,45 @@ export class LibraryGameEngine {
     this.manualMoveTargets[lib.id] = null;
 
     const waitingCustomers = this.state.customers.filter((c) => c.state === 'WAITING');
-    const targetCustomer = customerId
+    const explicitTarget = customerId
       ? waitingCustomers.find((c) => c.id === customerId)
-      : waitingCustomers[0];
+      : undefined;
+
+    const isDriveThruTarget =
+      customerId === 'drivethru-window' ||
+      explicitTarget?.channel === 'drivethru' ||
+      (!explicitTarget &&
+        this.isMasak &&
+        dist(lib.x, lib.y, DRIVETHRU_INTERACT_POS.x, DRIVETHRU_INTERACT_POS.y) <
+          dist(lib.x, lib.y, this.counterPos.x, this.counterPos.y));
+
+    const channelFilter = isDriveThruTarget ? 'drivethru' : 'counter';
+    const channelCustomers = this.isMasak
+      ? waitingCustomers.filter((c) => (c.channel ?? 'counter') === channelFilter)
+      : waitingCustomers;
+
+    const targetCustomer = explicitTarget ?? channelCustomers[0] ?? waitingCustomers[0];
+    const servePos = isDriveThruTarget ? DRIVETHRU_INTERACT_POS : this.counterPos;
 
     if (!targetCustomer) {
-      this.manualMoveTargets[lib.id] = {...COUNTER_INTERACT_POS};
+      this.manualMoveTargets[lib.id] = {...servePos};
       return;
     }
 
     const carriesWanted = lib.carriedBooks.some((b) =>
-      waitingCustomers.some((c) => c.wantedBook.id === b.id),
+      (channelCustomers.length ? channelCustomers : waitingCustomers).some(
+        (c) => c.wantedBook.id === b.id,
+      ),
     );
 
     if (!carriesWanted && targetCustomer) {
       this.state.highlightedShelfId = targetCustomer.wantedBook.genre;
       const shelf = SHELF_MAP[targetCustomer.wantedBook.genre];
-      this.setLibrarianSpeech(lib, `Ambil di ${shelf.label}`, 2.1);
+      this.setLibrarianSpeech(
+        lib,
+        this.isMasak ? `Masak di ${shelf.label}` : `Ambil di ${shelf.label}`,
+        2.1,
+      );
       this.addFeedback(
         targetCustomer.x,
         targetCustomer.y - 42,
@@ -415,11 +497,11 @@ export class LibraryGameEngine {
     lib.activeTask = {
       type: 'SERVE_CUSTOMER',
       targetId: targetCustomer.id,
-      targetX: COUNTER_INTERACT_POS.x,
-      targetY: COUNTER_INTERACT_POS.y,
+      targetX: servePos.x,
+      targetY: servePos.y,
       duration: 0.25,
       elapsed: 0,
-      label: 'Melayani Pembeli',
+      label: isDriveThruTarget ? 'Menyerahkan Drive-Thru' : 'Melayani Pembeli',
     };
   }
 
@@ -436,7 +518,7 @@ export class LibraryGameEngine {
       targetY: mess.y,
       duration: 0.45,
       elapsed: 0,
-      label: 'Merapikan Buku',
+      label: this.isMasak ? 'Membersihkan Meja' : 'Merapikan Buku',
     };
   }
 
@@ -456,12 +538,13 @@ export class LibraryGameEngine {
         targetY: visitor.y + 38,
         duration: 0.22,
         elapsed: 0,
-        label: 'Menegur Pembaca Berisik',
+        label: this.isMasak ? 'Melayani Tamu Meja' : 'Menegur Pembaca Berisik',
       };
       return;
     }
 
     if (
+      !this.isMasak &&
       visitor.role === 'THIEF' &&
       (visitor.state === 'SUSPICIOUS' || visitor.state === 'ESCAPING')
     ) {
@@ -481,10 +564,10 @@ export class LibraryGameEngine {
       type: 'GREET_VISITOR',
       targetId: visitor.id,
       targetX: visitor.x,
-      targetY: clamp(visitor.y + 36, 120, 560),
+      targetY: clamp(visitor.y + 36, 120, 550),
       duration: 0.14,
       elapsed: 0,
-      label: 'Menyapa Pengunjung',
+      label: this.isMasak ? 'Menyapa Tamu' : 'Menyapa Pengunjung',
     };
   }
 
@@ -493,15 +576,17 @@ export class LibraryGameEngine {
     const lib = this.getPlayer(playerId);
     if (!lib) return;
 
-    const escapingThief = this.state.visitors.find(
-      (v) =>
-        v.role === 'THIEF' &&
-        (v.state === 'ESCAPING' || v.state === 'SUSPICIOUS') &&
-        dist(lib.x, lib.y, v.x, v.y) < 165,
-    );
-    if (escapingThief) {
-      this.handleVisitorClick(lib.id, escapingThief.id);
-      return;
+    if (!this.isMasak) {
+      const escapingThief = this.state.visitors.find(
+        (v) =>
+          v.role === 'THIEF' &&
+          (v.state === 'ESCAPING' || v.state === 'SUSPICIOUS') &&
+          dist(lib.x, lib.y, v.x, v.y) < 165,
+      );
+      if (escapingThief) {
+        this.handleVisitorClick(lib.id, escapingThief.id);
+        return;
+      }
     }
 
     const noisyReader = this.state.visitors.find(
@@ -518,14 +603,26 @@ export class LibraryGameEngine {
       return;
     }
 
-    if (dist(lib.x, lib.y, COUNTER_INTERACT_POS.x, COUNTER_INTERACT_POS.y) < 135) {
-      this.handleCounterOrCustomerClick(lib.id);
+    if (this.isMasak && dist(lib.x, lib.y, DRIVETHRU_INTERACT_POS.x, DRIVETHRU_INTERACT_POS.y) < 140) {
+      const dtCust = this.state.customers.find(
+        (c) => c.state === 'WAITING' && c.channel === 'drivethru',
+      );
+      this.handleCounterOrCustomerClick(lib.id, dtCust?.id);
       return;
     }
 
-    const nearShelf = SHELVES.find((s) => dist(lib.x, lib.y, s.interactX, s.interactY) < 130);
-    if (nearShelf) {
-      this.handleShelfClick(lib.id, nearShelf.id);
+    if (dist(lib.x, lib.y, this.counterPos.x, this.counterPos.y) < 135) {
+      const counterCust = this.state.customers.find(
+        (c) => c.state === 'WAITING' && (c.channel ?? 'counter') === 'counter',
+      );
+      this.handleCounterOrCustomerClick(lib.id, counterCust?.id);
+      return;
+    }
+
+    const activeStations = getStationsForRoom(this.state.gameRoom);
+    const nearStation = activeStations.find((s) => dist(lib.x, lib.y, s.interactX, s.interactY) < 130);
+    if (nearStation) {
+      this.handleShelfClick(lib.id, nearStation.id);
     }
   }
 
@@ -551,11 +648,12 @@ export class LibraryGameEngine {
       this.addFeedback(
         BOARD_WIDTH / 2,
         140,
-        'Malam Tiba! Waspada Pencuri Koleksi!',
+        this.isMasak
+          ? 'Malam Tiba! Jam Ramai Makan Malam & Drive-Thru!'
+          : 'Malam Tiba! Waspada Pencuri Koleksi!',
         'warning',
       );
-      this.addParticleBurst(ENTRANCE_POS.x, ENTRANCE_POS.y - 20, 'alert');
-      // Spawn the first night prowler shortly after nightfall
+      this.addParticleBurst(this.entrancePos.x, this.entrancePos.y - 20, 'alert');
       this.visitorSpawnTimer = Math.min(this.visitorSpawnTimer, 1.5);
     }
 
@@ -580,18 +678,33 @@ export class LibraryGameEngine {
     // 2. Spawners
     this.customerSpawnTimer -= dt * spawnPace;
     if (this.customerSpawnTimer <= 0) {
-      this.spawnCustomer();
-      this.customerSpawnTimer = cfg.customerInterval * (0.9 + Math.random() * 0.3);
+      if (this.isMasak) {
+        const counterWaiting = this.state.customers.filter(
+          (c) => (c.channel ?? 'counter') === 'counter' && (c.state === 'WAITING' || c.state === 'ENTERING'),
+        ).length;
+        const dtWaiting = this.state.customers.filter(
+          (c) => c.channel === 'drivethru' && (c.state === 'WAITING' || c.state === 'ENTERING'),
+        ).length;
+        const channel: 'counter' | 'drivethru' =
+          dtWaiting <= counterWaiting ? 'drivethru' : 'counter';
+        this.spawnCustomer(channel);
+        this.customerSpawnTimer = cfg.customerInterval * (0.76 + Math.random() * 0.25);
+      } else {
+        this.spawnCustomer('counter');
+        this.customerSpawnTimer = cfg.customerInterval * (0.9 + Math.random() * 0.3);
+      }
     }
 
     this.visitorSpawnTimer -= dt * spawnPace;
     if (this.visitorSpawnTimer <= 0) {
-      // Thieves ONLY appear at Night (MALAM)!
+      // Thieves ONLY exist in Rumah Buku at Night (MALAM)! Never in Rumah Masak.
       const isThief =
-        this.state.dayPhase === 'MALAM' && Math.random() < cfg.nightThiefChance;
+        !this.isMasak &&
+        this.state.dayPhase === 'MALAM' &&
+        Math.random() < cfg.nightThiefChance;
       this.spawnVisitor(isThief ? 'THIEF' : 'READER');
       this.visitorSpawnTimer =
-        this.state.dayPhase === 'MALAM'
+        !this.isMasak && this.state.dayPhase === 'MALAM'
           ? cfg.visitorInterval * 0.78
           : cfg.visitorInterval * (0.85 + Math.random() * 0.35);
     }
@@ -607,7 +720,7 @@ export class LibraryGameEngine {
       this.updateLibrarian(lib, dt);
     }
 
-    // 4. Update Customers
+    // 4. Update Customers (Kasir & Drive-Thru)
     this.updateCustomers(dt, cfg.patienceDrain * (1 + (this.state.shift - 1) * 0.1));
 
     // 5. Update Visitors
@@ -635,7 +748,7 @@ export class LibraryGameEngine {
       this.state.phase = 'GAME_OVER';
       if (this.state.score > this.state.highScore) {
         this.state.highScore = this.state.score;
-        saveHighScore(this.state.highScore);
+        saveHighScore(this.state.gameRoom, this.state.highScore);
       }
       this.addParticleBurst(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, 'alert');
     }
@@ -649,7 +762,6 @@ export class LibraryGameEngine {
       }
     }
 
-    // Analog joystick or keyboard input
     const analog = this.analogMoveByPlayer[lib.id];
     const keys = this.pressedKeysByPlayer[lib.id];
     let kx = analog.vx;
@@ -683,8 +795,10 @@ export class LibraryGameEngine {
       this.manualMoveTargets[lib.id] = null;
       const mag = Math.max(1, Math.hypot(kx, ky));
       const speed = 335;
-      lib.x = clamp(lib.x + (kx / mag) * speed * dt, 118, 882);
-      lib.y = clamp(lib.y + (ky / mag) * speed * dt, 115, 575);
+      const nextX = clamp(lib.x + (kx / mag) * speed * dt, 118, 882);
+      const maxY = this.isMasak && nextX > 520 ? 485 : 570;
+      lib.x = nextX;
+      lib.y = clamp(lib.y + (ky / mag) * speed * dt, 115, maxY);
       if (kx < -0.08) lib.facing = 'left';
       if (kx > 0.08) lib.facing = 'right';
       lib.isMoving = true;
@@ -692,7 +806,6 @@ export class LibraryGameEngine {
       return;
     }
 
-    // Active Task tracking
     if (lib.activeTask) {
       if (lib.activeTask.type === 'CATCH_THIEF' || lib.activeTask.type === 'SCOLD_READER') {
         const targetV = this.state.visitors.find((v) => v.id === lib.activeTask?.targetId);
@@ -729,7 +842,6 @@ export class LibraryGameEngine {
       return;
     }
 
-    // Manual floor click movement
     const target = this.manualMoveTargets[lib.id];
     if (target) {
       const d = dist(lib.x, lib.y, target.x, target.y);
@@ -762,28 +874,35 @@ export class LibraryGameEngine {
         const shelfId = task.targetId as GenreId;
         if (lib.carriedBooks.length >= 2) {
           this.setLibrarianSpeech(lib, 'Tangan penuh (maks 2)!', 1.8);
-          this.addFeedback(lib.x, lib.y - 34, 'Tas Penuh!', 'warning');
+          this.addFeedback(lib.x, lib.y - 34, 'Nampan Penuh!', 'warning');
           this.addParticleBurst(lib.x, lib.y, 'alert');
           return;
         }
-        const shelfBooks = BOOK_CATALOG.filter((b) => b.genre === shelfId);
+        const catalogPool = this.isMasak ? MENU_CATALOG : BOOK_CATALOG;
+        const shelfItems = catalogPool.filter((b) => b.genre === shelfId);
+        if (shelfItems.length === 0) return;
+
         const waitingCustomers = this.state.customers.filter((c) => c.state === 'WAITING');
         const allCarriedIds = new Set(
           this.state.players.flatMap((p) => p.carriedBooks.map((b) => b.id)),
         );
-        const neededBook = waitingCustomers
+        const neededItem = waitingCustomers
           .map((c) => c.wantedBook)
           .find((wb) => wb.genre === shelfId && !allCarriedIds.has(wb.id));
         const fallbackNeeded = waitingCustomers
           .map((c) => c.wantedBook)
           .find((wb) => wb.genre === shelfId && !lib.carriedBooks.some((cb) => cb.id === wb.id));
-        const picked = neededBook ?? fallbackNeeded ?? randomItem(shelfBooks);
+        const picked = neededItem ?? fallbackNeeded ?? randomItem(shelfItems);
 
         lib.carriedBooks.push(picked);
         if (this.state.highlightedShelfId === shelfId) {
           this.state.highlightedShelfId = null;
         }
-        this.setLibrarianSpeech(lib, `Ketemu: ${picked.title}`, 1.7);
+        this.setLibrarianSpeech(
+          lib,
+          this.isMasak ? `Siap: ${picked.title}` : `Ketemu: ${picked.title}`,
+          1.7,
+        );
         this.addFeedback(lib.x, lib.y - 34, `+ ${picked.title}`, 'neutral');
         this.addParticleBurst(lib.x, lib.y - 10, 'pickup');
         break;
@@ -791,22 +910,39 @@ export class LibraryGameEngine {
 
       case 'SERVE_CUSTOMER': {
         let soldAny = false;
+        const targetRef = this.state.customers.find((c) => c.id === task.targetId);
+        const targetChannel = targetRef?.channel ?? 'counter';
+
         for (const customer of this.state.customers) {
           if (customer.state !== 'WAITING') continue;
-          const bookIdx = lib.carriedBooks.findIndex((b) => b.id === customer.wantedBook.id);
-          if (bookIdx >= 0) {
-            const [soldBook] = lib.carriedBooks.splice(bookIdx, 1);
+          if (this.isMasak && (customer.channel ?? 'counter') !== targetChannel) continue;
+
+          const itemIdx = lib.carriedBooks.findIndex((b) => b.id === customer.wantedBook.id);
+          if (itemIdx >= 0) {
+            const [soldItem] = lib.carriedBooks.splice(itemIdx, 1);
             customer.state = 'SATISFIED';
             this.bumpCombo();
             const speedBonus = Math.round(customer.patience * 0.5);
-            const earned = Math.round((soldBook.price + speedBonus) * this.comboBonusMultiplier());
+            const dtBonus = customer.channel === 'drivethru' ? 30 : 0;
+            const earned = Math.round(
+              (soldItem.price + speedBonus + dtBonus) * this.comboBonusMultiplier(),
+            );
             this.addScore(earned);
             this.state.stats.booksSold += 1;
             this.state.totalStats.booksSold += 1;
+            if (customer.channel === 'drivethru') {
+              this.state.stats.driveThruServed += 1;
+              this.state.totalStats.driveThruServed += 1;
+            }
+            const verb = this.isMasak
+              ? customer.channel === 'drivethru'
+                ? 'Drive-Thru!'
+                : 'Disajikan!'
+              : 'Terjual!';
             this.addFeedback(
               customer.x,
               customer.y - 42,
-              `+${earned} Terjual!${this.state.combo > 1 ? ` (x${this.state.combo})` : ''}`,
+              `+${earned} ${verb}${this.state.combo > 1 ? ` (x${this.state.combo})` : ''}`,
               'positive',
             );
             this.addParticleBurst(customer.x, customer.y - 12, 'sale');
@@ -814,9 +950,20 @@ export class LibraryGameEngine {
           }
         }
         if (soldAny) {
-          this.setLibrarianSpeech(lib, 'Terima kasih!', 1.6);
+          this.setLibrarianSpeech(
+            lib,
+            targetChannel === 'drivethru' ? 'Selamat jalan!' : 'Terima kasih!',
+            1.6,
+          );
+          if (this.isMasak && targetChannel === 'drivethru') {
+            this.compactDriveThruQueue();
+          }
         } else {
-          this.setLibrarianSpeech(lib, 'Belum bawa buku yang cocok.', 1.5);
+          this.setLibrarianSpeech(
+            lib,
+            this.isMasak ? 'Belum bawa pesanan yang cocok.' : 'Belum bawa buku yang cocok.',
+            1.5,
+          );
         }
         break;
       }
@@ -830,8 +977,8 @@ export class LibraryGameEngine {
           this.addScore(pts);
           this.state.stats.booksTidied += 1;
           this.state.totalStats.booksTidied += 1;
-          this.setLibrarianSpeech(lib, 'Sudah rapi kembali!', 1.4);
-          this.addFeedback(mess.x, mess.y - 26, `+${pts} Rapi!`, 'positive');
+          this.setLibrarianSpeech(lib, this.isMasak ? 'Meja kinclong!' : 'Sudah rapi kembali!', 1.4);
+          this.addFeedback(mess.x, mess.y - 26, `+${pts} ${this.isMasak ? 'Bersih!' : 'Rapi!'}`, 'positive');
           this.addParticleBurst(mess.x, mess.y, 'tidy');
         }
         break;
@@ -849,14 +996,24 @@ export class LibraryGameEngine {
           this.addScore(pts);
           this.state.stats.readersShushed += 1;
           this.state.totalStats.readersShushed += 1;
-          this.setLibrarianSpeech(lib, 'Ssst! Harap tenang!', 1.9);
-          this.addFeedback(reader.x, reader.y - 34, `+${pts} Tenang!`, 'positive');
+          this.setLibrarianSpeech(
+            lib,
+            this.isMasak ? 'Ini pesanannya ya!' : 'Ssst! Harap tenang!',
+            1.9,
+          );
+          this.addFeedback(
+            reader.x,
+            reader.y - 34,
+            `+${pts} ${this.isMasak ? 'Nyaman!' : 'Tenang!'}`,
+            'positive',
+          );
           this.addParticleBurst(reader.x, reader.y - 8, 'shush');
         }
         break;
       }
 
       case 'CATCH_THIEF': {
+        if (this.isMasak) break;
         const thief = this.state.visitors.find((v) => v.id === task.targetId);
         if (
           thief &&
@@ -882,10 +1039,26 @@ export class LibraryGameEngine {
       }
 
       case 'GREET_VISITOR': {
-        this.setLibrarianSpeech(lib, 'Selamat membaca!', 1.2);
+        this.setLibrarianSpeech(
+          lib,
+          this.isMasak ? 'Selamat menikmati!' : 'Selamat membaca!',
+          1.2,
+        );
         break;
       }
     }
+  }
+
+  private compactDriveThruQueue() {
+    const waitingDt = this.state.customers
+      .filter((c) => c.channel === 'drivethru' && (c.state === 'WAITING' || c.state === 'ENTERING'))
+      .sort((a, b) => a.slotIndex - b.slotIndex);
+    waitingDt.forEach((c, idx) => {
+      if (c.slotIndex !== idx) {
+        c.slotIndex = idx;
+        c.state = 'ENTERING';
+      }
+    });
   }
 
   private bumpCombo() {
@@ -899,13 +1072,18 @@ export class LibraryGameEngine {
 
   private updateCustomers(dt: number, patienceDrainRate: number) {
     const messPenalty = 1 + this.state.messPiles.length * 0.08;
+    const counterSlots = this.isMasak ? MASAK_COUNTER_QUEUE_SLOTS : CUSTOMER_QUEUE_SLOTS;
+    let needDriveThruCompact = false;
 
     for (const c of this.state.customers) {
+      const isDriveThru = c.channel === 'drivethru';
+      const slots = isDriveThru ? DRIVETHRU_QUEUE_SLOTS : counterSlots;
+
       if (c.state === 'ENTERING') {
-        const slot = CUSTOMER_QUEUE_SLOTS[c.slotIndex];
+        const slot = slots[c.slotIndex] ?? slots[0];
         const d = dist(c.x, c.y, slot.x, slot.y);
         if (d > 6) {
-          const speed = 155;
+          const speed = isDriveThru ? 185 : 155;
           c.x += ((slot.x - c.x) / d) * speed * dt;
           c.y += ((slot.y - c.y) / d) * speed * dt;
         } else {
@@ -914,7 +1092,8 @@ export class LibraryGameEngine {
           c.state = 'WAITING';
         }
       } else if (c.state === 'WAITING') {
-        c.patience -= patienceDrainRate * messPenalty * dt;
+        const dtFactor = isDriveThru ? 0.92 : 1.0;
+        c.patience -= patienceDrainRate * messPenalty * dtFactor * dt;
         if (c.patience <= 0) {
           c.patience = 0;
           c.state = 'ANGRY';
@@ -923,16 +1102,25 @@ export class LibraryGameEngine {
           this.state.comboTimer = 0;
           this.state.stats.angryCustomers += 1;
           this.state.totalStats.angryCustomers += 1;
-          this.state.lastIncident = `${c.name} kecewa karena terlalu lama menunggu buku.`;
-          this.addFeedback(c.x, c.y - 36, 'Pembeli Kecewa (-1 Reputasi)', 'danger');
+          this.state.lastIncident = isDriveThru
+            ? `Antrean Drive-Thru (${c.name}) batal karena terlalu lama!`
+            : `${c.name} kecewa karena terlalu lama menunggu ${this.isMasak ? 'pesanan' : 'buku'}.`;
+          this.addFeedback(
+            c.x,
+            c.y - 36,
+            isDriveThru ? 'Drive-Thru Batal! (-1 Reputasi)' : 'Pembeli Kecewa (-1 Reputasi)',
+            'danger',
+          );
           this.addParticleBurst(c.x, c.y, 'alert');
+          if (isDriveThru) needDriveThruCompact = true;
         }
       } else if (c.state === 'SATISFIED' || c.state === 'ANGRY') {
-        const d = dist(c.x, c.y, ENTRANCE_POS.x, ENTRANCE_POS.y);
+        const exitTarget = isDriveThru ? {x: 500, y: 615} : this.entrancePos;
+        const d = dist(c.x, c.y, exitTarget.x, exitTarget.y);
         if (d > 8) {
-          const speed = 175;
-          c.x += ((ENTRANCE_POS.x - c.x) / d) * speed * dt;
-          c.y += ((ENTRANCE_POS.y - c.y) / d) * speed * dt;
+          const speed = isDriveThru ? 260 : 175;
+          c.x += ((exitTarget.x - c.x) / d) * speed * dt;
+          c.y += ((exitTarget.y - c.y) / d) * speed * dt;
         } else {
           c.x = -999;
         }
@@ -940,6 +1128,9 @@ export class LibraryGameEngine {
     }
 
     this.state.customers = this.state.customers.filter((c) => c.x > -500);
+    if (needDriveThruCompact) {
+      this.compactDriveThruQueue();
+    }
   }
 
   private updateVisitors(dt: number, noiseChance: number) {
@@ -967,7 +1158,7 @@ export class LibraryGameEngine {
             v.state = 'READING';
             v.stateTimer = 6 + Math.random() * 5;
           } else if (v.state === 'BROWSING_SHELF') {
-            if (v.role === 'THIEF') {
+            if (v.role === 'THIEF' && !this.isMasak) {
               v.state = 'SUSPICIOUS';
               v.stateTimer = 4.0 + Math.random() * 1.4;
             } else {
@@ -982,12 +1173,12 @@ export class LibraryGameEngine {
             this.state.totalStats.stolenBooksLost += 1;
             this.state.lastIncident = `Pencuri kabur di malam hari membawa ${v.stolenBook?.title ?? 'buku koleksi'}!`;
             this.addFeedback(
-              ENTRANCE_POS.x,
-              ENTRANCE_POS.y - 44,
+              this.entrancePos.x,
+              this.entrancePos.y - 44,
               'Buku Dicuri! (-1 Reputasi)',
               'danger',
             );
-            this.addParticleBurst(ENTRANCE_POS.x, ENTRANCE_POS.y - 16, 'alert');
+            this.addParticleBurst(this.entrancePos.x, this.entrancePos.y - 16, 'alert');
             v.x = -999;
           } else if (v.state === 'LEAVING' || v.state === 'CAUGHT') {
             v.x = -999;
@@ -999,11 +1190,11 @@ export class LibraryGameEngine {
           if (v.role === 'READER' && Math.random() < noiseChance) {
             v.state = 'NOISY';
             v.noiseLevel = 12;
-            v.noisePhrase = randomItem(NOISE_PHRASES);
+            v.noisePhrase = randomItem(this.isMasak ? DINER_CALL_PHRASES : NOISE_PHRASES);
           } else {
             v.state = 'LEAVING';
-            v.targetX = ENTRANCE_POS.x;
-            v.targetY = ENTRANCE_POS.y;
+            v.targetX = this.entrancePos.x;
+            v.targetY = this.entrancePos.y;
           }
         }
       } else if (v.state === 'NOISY') {
@@ -1012,13 +1203,20 @@ export class LibraryGameEngine {
           this.state.reputation -= 1;
           this.state.combo = 1;
           this.state.comboTimer = 0;
-          this.state.lastIncident = `${v.name} terlalu berisik dan mengganggu ruang baca!`;
-          this.addFeedback(v.x, v.y - 36, 'Terlalu Berisik! (-1 Reputasi)', 'danger');
+          this.state.lastIncident = this.isMasak
+            ? `${v.name} kecewa karena panggilannya di meja tidak dilayani!`
+            : `${v.name} terlalu berisik dan mengganggu ruang baca!`;
+          this.addFeedback(
+            v.x,
+            v.y - 36,
+            this.isMasak ? 'Tamu Komplain! (-1 Reputasi)' : 'Terlalu Berisik! (-1 Reputasi)',
+            'danger',
+          );
           this.addParticleBurst(v.x, v.y, 'alert');
           v.state = 'LEAVING';
           v.noiseLevel = 0;
-          v.targetX = ENTRANCE_POS.x;
-          v.targetY = ENTRANCE_POS.y;
+          v.targetX = this.entrancePos.x;
+          v.targetY = this.entrancePos.y;
         }
       } else if (v.state === 'SUSPICIOUS') {
         v.stateTimer -= dt;
@@ -1037,24 +1235,27 @@ export class LibraryGameEngine {
     this.state.visitors = this.state.visitors.filter((v) => v.x > -500);
   }
 
-  private spawnCustomer() {
+  private spawnCustomer(channel: 'counter' | 'drivethru' = 'counter') {
     const cfg = DIFFICULTY_CONFIG[this.state.difficulty];
-    const activeCount = this.state.customers.filter(
-      (c) => c.state === 'ENTERING' || c.state === 'WAITING',
-    ).length;
-    if (activeCount >= cfg.maxCustomers) return;
+    const effectiveChannel = this.isMasak ? channel : 'counter';
+    const maxForChannel = this.isMasak ? Math.min(3, cfg.maxCustomers) : cfg.maxCustomers;
 
-    const occupiedSlots = new Set(
-      this.state.customers
-        .filter((c) => c.state === 'ENTERING' || c.state === 'WAITING')
-        .map((c) => c.slotIndex),
+    const activeInChannel = this.state.customers.filter(
+      (c) =>
+        (c.channel ?? 'counter') === effectiveChannel &&
+        (c.state === 'ENTERING' || c.state === 'WAITING'),
     );
+    if (activeInChannel.length >= maxForChannel) return;
+
+    const occupiedSlots = new Set(activeInChannel.map((c) => c.slotIndex));
     const openSlot = [0, 1, 2].find((idx) => !occupiedSlots.has(idx));
     if (openSlot === undefined) return;
 
-    const wanted = randomItem(BOOK_CATALOG);
+    const wanted = randomItem(this.isMasak ? MENU_CATALOG : BOOK_CATALOG);
+    const isDriveThru = effectiveChannel === 'drivethru';
+
     const customer: Customer = {
-      id: this.nextId('cust'),
+      id: this.nextId(isDriveThru ? 'dt' : 'cust'),
       name: randomItem(VISITOR_NAMES),
       avatarColor: randomItem(AVATAR_COLORS),
       hairColor: randomItem(HAIR_COLORS),
@@ -1062,20 +1263,24 @@ export class LibraryGameEngine {
       patience: 100,
       maxPatience: 100,
       slotIndex: openSlot,
-      x: ENTRANCE_POS.x - 45,
-      y: ENTRANCE_POS.y,
+      x: isDriveThru ? BOARD_WIDTH + 65 : this.entrancePos.x - 35,
+      y: isDriveThru ? DRIVETHRU_QUEUE_SLOTS[0].y : this.entrancePos.y,
+      channel: effectiveChannel,
+      vehicleColor: isDriveThru ? randomItem(VEHICLE_COLORS) : undefined,
+      vehicleKind: isDriveThru ? (Math.random() < 0.72 ? 'car' : 'scooter') : undefined,
       state: 'ENTERING',
     };
     this.state.customers.push(customer);
   }
 
   private spawnVisitor(role: 'READER' | 'THIEF') {
+    const safeRole = this.isMasak ? 'READER' : role;
     const cfg = DIFFICULTY_CONFIG[this.state.difficulty];
     const maxVisitors =
       this.state.mode !== 'solo' ? cfg.maxVisitors + 2 : cfg.maxVisitors;
     if (this.state.visitors.length >= maxVisitors) return;
 
-    if (role === 'READER') {
+    if (safeRole === 'READER') {
       const takenSeatIds = new Set(this.state.visitors.map((v) => v.seatId).filter(Boolean));
       const freeSeats = READING_SEATS.filter((s) => !takenSeatIds.has(s.id));
       if (freeSeats.length > 0) {
@@ -1087,8 +1292,8 @@ export class LibraryGameEngine {
           hairColor: randomItem(HAIR_COLORS),
           role: 'READER',
           state: 'WALKING_TO_SEAT',
-          x: ENTRANCE_POS.x + (Math.random() * 30 - 15),
-          y: ENTRANCE_POS.y,
+          x: this.entrancePos.x + (Math.random() * 26 - 13),
+          y: this.entrancePos.y,
           targetX: seat.x,
           targetY: seat.y,
           facing: 'right',
@@ -1100,8 +1305,9 @@ export class LibraryGameEngine {
       }
     }
 
+    const activeStations = getStationsForRoom(this.state.gameRoom);
     const weightedShelves =
-      role === 'THIEF'
+      safeRole === 'THIEF'
         ? [
             SHELF_MAP.langka,
             SHELF_MAP.langka,
@@ -1110,18 +1316,18 @@ export class LibraryGameEngine {
             SHELF_MAP.sejarah,
             SHELF_MAP.sastra,
           ]
-        : SHELVES;
+        : activeStations;
     const shelf = randomItem([...weightedShelves]);
 
     this.state.visitors.push({
       id: this.nextId('vis'),
       name: randomItem(VISITOR_NAMES),
-      avatarColor: role === 'THIEF' ? '#334155' : randomItem(AVATAR_COLORS),
+      avatarColor: safeRole === 'THIEF' ? '#334155' : randomItem(AVATAR_COLORS),
       hairColor: randomItem(HAIR_COLORS),
-      role,
+      role: safeRole,
       state: 'BROWSING_SHELF',
-      x: ENTRANCE_POS.x + 25,
-      y: ENTRANCE_POS.y,
+      x: this.entrancePos.x + 20,
+      y: this.entrancePos.y,
       targetX: shelf.interactX + (Math.random() * 24 - 12),
       targetY: shelf.interactY + (Math.random() * 18 - 9),
       facing: 'left',
@@ -1134,7 +1340,8 @@ export class LibraryGameEngine {
   private spawnMessPile() {
     const cfg = DIFFICULTY_CONFIG[this.state.difficulty];
     if (this.state.messPiles.length >= cfg.maxMess) return;
-    const available = MESS_SPAWN_SPOTS.filter(
+    const spots = this.isMasak ? COOKING_MESS_SPOTS : MESS_SPAWN_SPOTS;
+    const available = spots.filter(
       (spot) => !this.state.messPiles.some((m) => dist(m.x, m.y, spot.x, spot.y) < 40),
     );
     if (available.length === 0) return;
@@ -1163,7 +1370,7 @@ export class LibraryGameEngine {
     this.state.score += points;
     if (this.state.score > this.state.highScore) {
       this.state.highScore = this.state.score;
-      saveHighScore(this.state.highScore);
+      saveHighScore(this.state.gameRoom, this.state.highScore);
     }
   }
 

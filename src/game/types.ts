@@ -1,5 +1,7 @@
 export type GamePhase = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'SHIFT_SUMMARY' | 'GAME_OVER';
 
+export type GameRoomId = 'rumah_buku' | 'rumah_masak';
+
 export type GameMode = 'solo' | 'local_coop' | 'online_coop';
 
 export type Difficulty = 'santai' | 'normal' | 'sibuk';
@@ -8,7 +10,9 @@ export type CharacterId = 'rama' | 'nona';
 
 export type PlayerSlotId = 'p1' | 'p2';
 
-export type GenreId = 'sejarah' | 'sains' | 'sastra' | 'misteri' | 'seni' | 'langka';
+export type BookGenreId = 'sejarah' | 'sains' | 'sastra' | 'misteri' | 'seni' | 'langka';
+export type KitchenStationId = 'grill' | 'wok' | 'oven' | 'bar' | 'salad' | 'kombo';
+export type GenreId = BookGenreId | KitchenStationId;
 
 export type DayPhase = 'PAGI' | 'SIANG' | 'SORE' | 'MALAM';
 
@@ -53,6 +57,9 @@ export interface Customer {
   slotIndex: number;
   x: number;
   y: number;
+  channel?: 'counter' | 'drivethru';
+  vehicleColor?: string;
+  vehicleKind?: 'car' | 'scooter';
   state: 'ENTERING' | 'WAITING' | 'SATISFIED' | 'ANGRY';
 }
 
@@ -155,12 +162,14 @@ export interface ShiftStats {
   booksTidied: number;
   readersShushed: number;
   thievesCaught: number;
+  driveThruServed: number;
   stolenBooksLost: number;
   angryCustomers: number;
 }
 
 export interface GameSnapshot {
   phase: GamePhase;
+  gameRoom: GameRoomId;
   mode: GameMode;
   difficulty: Difficulty;
   shift: number;
@@ -191,6 +200,7 @@ export interface GameSnapshot {
 
 export interface RoomLobbyState {
   roomCode: string;
+  gameRoom: GameRoomId;
   difficulty: Difficulty;
   p1Connected: boolean;
   p2Connected: boolean;

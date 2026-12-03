@@ -137,6 +137,9 @@ export function LibraryCanvas({
   }, [snapshotRef]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // Strictly enforce joystick-only control when virtual joystick or touch input is active
+    if (showJoystick || e.pointerType === 'touch') return;
+
     const canvas = canvasRef.current;
     const renderer = rendererRef.current;
     if (!canvas || !renderer) return;
@@ -179,8 +182,10 @@ export function LibraryCanvas({
           width={BOARD_WIDTH}
           height={BOARD_HEIGHT}
           onPointerDown={handlePointerDown}
-          aria-label="Arena Perpustakaan 3D Interaktif"
-          className="w-full h-full block cursor-crosshair touch-none"
+          aria-label="Arena Simulasi 2.5D Interaktif"
+          className={`w-full h-full block touch-none ${
+            showJoystick ? 'cursor-default' : 'cursor-crosshair'
+          }`}
         />
 
         {showJoystick && (

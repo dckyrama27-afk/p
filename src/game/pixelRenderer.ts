@@ -2,13 +2,15 @@ import {
   BOARD_HEIGHT,
   BOARD_WIDTH,
   ENTRANCE_POS,
+  getStationsForRoom,
+  MASAK_ENTRANCE_POS,
   READING_TABLES,
-  SHELVES,
   SHELF_MAP,
 } from './constants.ts';
 import type {
   CharacterId,
   Customer,
+  GameRoomId,
   GameSnapshot,
   GenreId,
   LibrarianState,
@@ -71,6 +73,8 @@ function drawDetailedCharacter(
     scale?: number;
     carryingBooks?: {color: string}[];
     stolenBook?: boolean;
+    asChef?: boolean;
+    dishes?: boolean;
   },
 ) {
   const {
@@ -85,6 +89,8 @@ function drawDetailedCharacter(
     scale = 1,
     carryingBooks = [],
     stolenBook = false,
+    asChef = false,
+    dishes = false,
   } = opts;
 
   const stride = isMoving ? Math.sin(walkPhase) : 0;
@@ -171,6 +177,16 @@ function drawDetailedCharacter(
     ctx.moveTo(-6, -7);
     ctx.lineTo(6, 5);
     ctx.stroke();
+  }
+
+  // Chef apron overlay in Rumah Masak
+  if (asChef && (variant === 'rama' || variant === 'nona')) {
+    ctx.fillStyle = '#faf5ea';
+    drawRoundedRect(ctx, -6, -4, 12, 11, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#9a3412';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-5.5, -3.5, 11, 10);
   }
 
   // Arms
@@ -291,14 +307,29 @@ function drawDetailedCharacter(
   ctx.arc(1.6, -15, 2.2, 0.15, Math.PI - 0.25);
   ctx.stroke();
 
-  // Carried Books Stack
+  // Carried Books Stack or Covered Dish Trays
   carryingBooks.forEach((b, idx) => {
-    ctx.fillStyle = b.color;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.3;
-    drawRoundedRect(ctx, 8, -2 - idx * 6, 12, 5.5, 1.5);
-    ctx.fill();
-    ctx.stroke();
+    if (dishes) {
+      const ty = -1 - idx * 6.5;
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#1c120d';
+      ctx.lineWidth = 1.3;
+      drawRoundedRect(ctx, 7, ty, 13, 5, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(13.5, ty, 4.5, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = b.color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.3;
+      drawRoundedRect(ctx, 8, -2 - idx * 6, 12, 5.5, 1.5);
+      ctx.fill();
+      ctx.stroke();
+    }
   });
 
   if (stolenBook) {
@@ -343,11 +374,13 @@ export type HitTarget =
   | {kind: 'floor'; x: number; y: number};
 
 export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitTarget {
+  const isMasak = snapshot.gameRoom === 'rumah_masak';
+
   for (let i = snapshot.visitors.length - 1; i >= 0; i--) {
     const v = snapshot.visitors[i];
     const urgent =
       v.state === 'NOISY' ||
-      (v.role === 'THIEF' && (v.state === 'ESCAPING' || v.state === 'SUSPICIOUS'));
+      (!isMasak && v.role === 'THIEF' && (v.state === 'ESCAPING' || v.state === 'SUSPICIOUS'));
     if (urgent && Math.hypot(x - v.x, y - (v.y - 8)) <= 34) {
       return {kind: 'visitor', id: v.id};
     }
@@ -355,11 +388,20 @@ export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitT
 
   for (let i = snapshot.customers.length - 1; i >= 0; i--) {
     const c = snapshot.customers[i];
-    if (Math.hypot(x - c.x, y - (c.y - 10)) <= 32) {
+    const hitRadius = c.channel === 'drivethru' ? 46 : 32;
+    if (Math.hypot(x - c.x, y - (c.y - 8)) <= hitRadius) {
       return {kind: 'customer', id: c.id};
     }
   }
-  if (x >= 100 && x <= 360 && y >= 510 && y <= 586) {
+
+  if (isMasak) {
+    if (x >= 90 && x <= 316 && y >= 506 && y <= 586) {
+      return {kind: 'customer'};
+    }
+    if (x >= 605 && x <= 765 && y >= 488 && y <= 548) {
+      return {kind: 'customer', id: 'drivethru-window'};
+    }
+  } else if (x >= 100 && x <= 360 && y >= 510 && y <= 586) {
     return {kind: 'customer'};
   }
 
@@ -370,7 +412,8 @@ export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitT
     }
   }
 
-  for (const shelf of SHELVES) {
+  const stations = getStationsForRoom(snapshot.gameRoom);
+  for (const shelf of stations) {
     if (
       x >= shelf.x - 8 &&
       x <= shelf.x + shelf.w + 8 &&
@@ -393,6 +436,7 @@ export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitT
 
 export class PixelLibraryRenderer {
   private bgCanvas: HTMLCanvasElement;
+  private masakBgCanvas: HTMLCanvasElement;
   private particles: LiveParticle[] = [];
   private seenBurstIds = new Set<string>();
   private interpPositions = new Map<string, {x: number; y: number}>();
@@ -406,6 +450,11 @@ export class PixelLibraryRenderer {
     this.bgCanvas.width = BOARD_WIDTH;
     this.bgCanvas.height = BOARD_HEIGHT;
     this.prerenderStaticBackground();
+
+    this.masakBgCanvas = document.createElement('canvas');
+    this.masakBgCanvas.width = BOARD_WIDTH;
+    this.masakBgCanvas.height = BOARD_HEIGHT;
+    this.prerenderMasakBackground();
   }
 
   public getCamera(): CameraView {
@@ -683,6 +732,249 @@ export class PixelLibraryRenderer {
     ctx.fillText('GERBANG KEAMANAN', ENTRANCE_POS.x, ENTRANCE_POS.y - 38);
   }
 
+  private prerenderMasakBackground() {
+    const ctx = this.masakBgCanvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = true;
+
+    // 1. Warm Ceramic & Terracotta Bistro Tiles
+    const tile = 36;
+    const tones = ['#efe3cd', '#e5d4b7', '#eadac0', '#dfcca9'];
+    for (let y = 0; y < BOARD_HEIGHT; y += tile) {
+      const r = Math.floor(y / tile);
+      for (let x = 0; x < BOARD_WIDTH; x += tile) {
+        const c = Math.floor(x / tile);
+        const checker = (r + c) % 2 === 0;
+        ctx.fillStyle = checker ? tones[(r + c) % 2] : tones[2 + ((r * 3 + c) % 2)];
+        ctx.fillRect(x, y, tile, tile);
+        ctx.strokeStyle = 'rgba(130, 88, 52, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, tile, tile);
+      }
+    }
+
+    // 2. Bistro Warm Wall & Kitchen Trim
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, 44);
+    wallGrad.addColorStop(0, '#3b1c12');
+    wallGrad.addColorStop(0.75, '#6b2f1c');
+    wallGrad.addColorStop(1, '#471e12');
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, BOARD_WIDTH, 44);
+
+    ctx.fillStyle = '#3b1c12';
+    ctx.fillRect(0, 0, 26, BOARD_HEIGHT);
+    ctx.fillRect(BOARD_WIDTH - 26, 0, 26, 525);
+    ctx.fillRect(0, BOARD_HEIGHT - 22, 535, 22);
+
+    const wallShadow = ctx.createLinearGradient(0, 44, 0, 70);
+    wallShadow.addColorStop(0, 'rgba(24, 14, 8, 0.34)');
+    wallShadow.addColorStop(1, 'rgba(24, 14, 8, 0)');
+    ctx.fillStyle = wallShadow;
+    ctx.fillRect(26, 44, BOARD_WIDTH - 52, 26);
+
+    // 3. Warm Terracotta Dining Rug
+    const rx = 218;
+    const ry = 186;
+    const rw = 590;
+    const rh = 210;
+    ctx.fillStyle = 'rgba(24, 14, 8, 0.22)';
+    drawRoundedRect(ctx, rx + 5, ry + 6, rw, rh, 12);
+    ctx.fill();
+
+    const rugGrad = ctx.createLinearGradient(rx, ry, rx, ry + rh);
+    rugGrad.addColorStop(0, '#882b1d');
+    rugGrad.addColorStop(1, '#661d12');
+    ctx.fillStyle = rugGrad;
+    drawRoundedRect(ctx, rx, ry, rw, rh, 12);
+    ctx.fill();
+
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.5;
+    drawRoundedRect(ctx, rx + 9, ry + 9, rw - 18, rh - 18, 8);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.6)';
+    ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ZONA MAKAN & DINE-IN', rx + rw / 2, ry + 32);
+
+    // 4. Dining Tables & Bistro Chairs
+    for (const t of READING_TABLES) {
+      const chairs = [
+        {x: t.x + 34, y: t.y - 24},
+        {x: t.x + 132, y: t.y - 24},
+        {x: t.x + 83, y: t.y + t.h + 6},
+      ];
+      for (const ch of chairs) {
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        drawRoundedRect(ctx, ch.x + 2, ch.y + 4, 28, 18, 6);
+        ctx.fill();
+        ctx.fillStyle = '#78350f';
+        drawRoundedRect(ctx, ch.x, ch.y, 28, 18, 6);
+        ctx.fill();
+        ctx.fillStyle = '#b91c1c';
+        drawRoundedRect(ctx, ch.x + 4, ch.y + 4, 20, 10, 4);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      drawRoundedRect(ctx, t.x + 6, t.y + 10, t.w, t.h, 10);
+      ctx.fill();
+      ctx.fillStyle = '#431407';
+      drawRoundedRect(ctx, t.x, t.y + 6, t.w, t.h, 10);
+      ctx.fill();
+
+      const tableTopGrad = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.h);
+      tableTopGrad.addColorStop(0, '#b45309');
+      tableTopGrad.addColorStop(1, '#78350f');
+      ctx.fillStyle = tableTopGrad;
+      drawRoundedRect(ctx, t.x, t.y, t.w, t.h - 4, 10);
+      ctx.fill();
+
+      // Cream & Red Bistro Table Runner
+      ctx.fillStyle = '#fef3c7';
+      drawRoundedRect(ctx, t.x + 12, t.y + 10, t.w - 24, t.h - 24, 6);
+      ctx.fill();
+      ctx.fillStyle = '#dc2626';
+      drawRoundedRect(ctx, t.x + 18, t.y + 28, t.w - 36, 22, 4);
+      ctx.fill();
+
+      // Dinner plates on table
+      for (const px of [t.x + 44, t.x + t.w - 44]) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(px, t.y + 39, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Warm Bistro Table Lamp
+      const lx = t.x + t.w / 2;
+      const ly = t.y + t.h / 2 - 2;
+      const lampGrad = ctx.createRadialGradient(lx - 2, ly - 3, 2, lx, ly, 11);
+      lampGrad.addColorStop(0, '#fef08a');
+      lampGrad.addColorStop(0.55, '#f59e0b');
+      lampGrad.addColorStop(1, '#92400e');
+      ctx.fillStyle = lampGrad;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5. Potted Bistro Herbs
+    for (const [px, py] of [
+      [64, 78],
+      [936, 78],
+      [64, 540],
+    ]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
+      ctx.beginPath();
+      ctx.ellipse(px + 3, py + 8, 18, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#c2410c';
+      drawRoundedRect(ctx, px - 10, py - 4, 20, 15, 5);
+      ctx.fill();
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI * 2 * i) / 6;
+        ctx.fillStyle = '#16a34a';
+        ctx.beginPath();
+        ctx.ellipse(px + Math.cos(ang) * 9, py - 8 + Math.sin(ang) * 6, 8, 5, ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 6. Dine-In Cashier Counter (Bottom Left)
+    const cx = 98;
+    const cy = 514;
+    const cw = 212;
+    const ch = 66;
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    drawRoundedRect(ctx, cx + 5, cy + 8, cw, ch, 10);
+    ctx.fill();
+    ctx.fillStyle = '#431407';
+    drawRoundedRect(ctx, cx, cy + 6, cw, ch - 2, 10);
+    ctx.fill();
+    const counterTop = ctx.createLinearGradient(cx, cy, cx, cy + ch);
+    counterTop.addColorStop(0, '#b45309');
+    counterTop.addColorStop(1, '#78350f');
+    ctx.fillStyle = counterTop;
+    drawRoundedRect(ctx, cx, cy, cw, ch - 8, 10);
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    drawRoundedRect(ctx, cx + 16, cy + 12, 32, 26, 4);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    drawRoundedRect(ctx, cx + 20, cy + 16, 24, 9, 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#29150b';
+    drawRoundedRect(ctx, cx + 62, cy + 16, 128, 24, 5);
+    ctx.fill();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('KASIR DINE-IN', cx + 126, cy + 32);
+
+    // 7. Bistro Entrance Welcome Mat
+    ctx.fillStyle = '#991b1b';
+    drawRoundedRect(ctx, MASAK_ENTRANCE_POS.x - 50, MASAK_ENTRANCE_POS.y - 8, 100, 18, 4);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 9px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('PINTU MASUK', MASAK_ENTRANCE_POS.x, MASAK_ENTRANCE_POS.y + 4);
+
+    // 8. Drive-Thru Asphalt Road & Exterior Curb (Bottom Right)
+    ctx.fillStyle = '#78716c';
+    ctx.fillRect(540, 528, 460, 12);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(540, 536, 460, 84);
+
+    // Yellow Curb & Lane Dashed Markings
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(540, 535, 460, 4);
+    ctx.fillStyle = '#fde047';
+    for (let lx = 570; lx < 990; lx += 44) {
+      ctx.fillRect(lx, 576, 22, 3);
+    }
+
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.55)';
+    ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('JALUR DRIVE-THRU ->', 980, 610);
+
+    // 9. Drive-Thru Pickup Window Counter (Interior side of window)
+    const dx = 615;
+    const dy = 492;
+    const dw = 140;
+    const dh = 42;
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    drawRoundedRect(ctx, dx + 4, dy + 6, dw, dh, 8);
+    ctx.fill();
+    const dtGrad = ctx.createLinearGradient(dx, dy, dx, dy + dh);
+    dtGrad.addColorStop(0, '#c2410c');
+    dtGrad.addColorStop(1, '#7c2d12');
+    ctx.fillStyle = dtGrad;
+    drawRoundedRect(ctx, dx, dy, dw, dh, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#1c120d';
+    drawRoundedRect(ctx, dx + 14, dy + 9, dw - 28, 22, 4);
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('LOKET DRIVE-THRU', dx + dw / 2, dy + 23);
+  }
+
   private emitParticles(x: number, y: number, kind: string) {
     const colors: Record<string, string[]> = {
       sale: ['#fbbf24', '#10b981', '#fef08a'],
@@ -775,52 +1067,72 @@ export class PixelLibraryRenderer {
     ctx.translate(-this.camera.x, -this.camera.y);
 
     // 2. Blit Pre-rendered 3D-shaded Room Background
-    ctx.drawImage(this.bgCanvas, 0, 0);
+    const isMasak = snapshot.gameRoom === 'rumah_masak';
+    ctx.drawImage(isMasak ? this.masakBgCanvas : this.bgCanvas, 0, 0);
 
     // 3. Arched Window Sky (reflects Day -> Sunset -> Starry Night!)
     this.drawWindowsSky(ctx, snapshot);
 
-    // 4. Security Gate LEDs
-    const thiefEscaping = snapshot.visitors.some(
-      (v) => v.role === 'THIEF' && v.state === 'ESCAPING',
-    );
-    const ledColor =
-      thiefEscaping && Math.floor(timeSec * 8) % 2 === 0 ? '#ef4444' : '#22c55e';
-    ctx.fillStyle = ledColor;
-    ctx.beginPath();
-    ctx.arc(ENTRANCE_POS.x - 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
-    ctx.arc(ENTRANCE_POS.x + 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 5. Cashier Ready Highlight
-    const waitingCustomers = snapshot.customers.filter((c) => c.state === 'WAITING');
-    const anyReadyToServe = snapshot.players.some((p) =>
-      p.carriedBooks.some((b) => waitingCustomers.some((c) => c.wantedBook.id === b.id)),
-    );
-    if (anyReadyToServe) {
-      ctx.strokeStyle = Math.floor(timeSec * 4) % 2 === 0 ? '#10b981' : '#34d399';
-      ctx.lineWidth = 4;
-      drawRoundedRect(ctx, 102, 512, 256, 70, 12);
-      ctx.stroke();
+    // 4. Security Gate LEDs (Rumah Buku only)
+    if (!isMasak) {
+      const thiefEscaping = snapshot.visitors.some(
+        (v) => v.role === 'THIEF' && v.state === 'ESCAPING',
+      );
+      const ledColor =
+        thiefEscaping && Math.floor(timeSec * 8) % 2 === 0 ? '#ef4444' : '#22c55e';
+      ctx.fillStyle = ledColor;
+      ctx.beginPath();
+      ctx.arc(ENTRANCE_POS.x - 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
+      ctx.arc(ENTRANCE_POS.x + 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // 6. 3D Perspective Bookshelves (with subtle parallax top offset!)
-    for (const shelf of SHELVES) {
+    // 5. Cashier & Drive-Thru Ready Highlights
+    const waitingCustomers = snapshot.customers.filter((c) => c.state === 'WAITING');
+    const readyCounter = snapshot.players.some((p) =>
+      p.carriedBooks.some((b) =>
+        waitingCustomers.some((c) => c.channel !== 'drivethru' && c.wantedBook.id === b.id),
+      ),
+    );
+    if (readyCounter) {
+      ctx.strokeStyle = Math.floor(timeSec * 4) % 2 === 0 ? '#10b981' : '#34d399';
+      ctx.lineWidth = 4;
+      drawRoundedRect(ctx, isMasak ? 96 : 102, 512, isMasak ? 216 : 256, 70, 12);
+      ctx.stroke();
+    }
+    if (isMasak) {
+      const readyDriveThru = snapshot.players.some((p) =>
+        p.carriedBooks.some((b) =>
+          waitingCustomers.some((c) => c.channel === 'drivethru' && c.wantedBook.id === b.id),
+        ),
+      );
+      if (readyDriveThru) {
+        ctx.strokeStyle = Math.floor(timeSec * 4) % 2 === 0 ? '#fbbf24' : '#34d399';
+        ctx.lineWidth = 4;
+        drawRoundedRect(ctx, 613, 490, 144, 46, 10);
+        ctx.stroke();
+      }
+    }
+
+    // 6. 3D Perspective Shelves / Kitchen Stations
+    const stations = getStationsForRoom(snapshot.gameRoom);
+    for (const shelf of stations) {
       this.drawShelf3D(
         ctx,
         shelf,
+        snapshot.gameRoom,
         snapshot.highlightedShelfId === shelf.id,
         snapshot.messPiles.some((m) => m.shelfId === shelf.id),
         timeSec,
       );
     }
 
-    // 7. Messy Book Piles
+    // 7. Messy Book Piles / Dirty Plates
     for (const mess of snapshot.messPiles) {
-      this.drawMessPile(ctx, mess, timeSec);
+      this.drawMessPile(ctx, mess, snapshot.gameRoom, timeSec);
     }
 
-    // 8. Depth-sorted Characters
+    // 8. Depth-sorted Characters & Drive-Thru Vehicles
     type DrawEntity = {y: number; draw: () => void};
     const drawList: DrawEntity[] = [];
 
@@ -831,7 +1143,7 @@ export class PixelLibraryRenderer {
       );
       drawList.push({
         y: pos.y,
-        draw: () => this.drawCustomer(ctx, c, pos.x, pos.y, ready, timeSec),
+        draw: () => this.drawCustomer(ctx, c, pos.x, pos.y, ready, timeSec, snapshot.dayProgress),
       });
     }
 
@@ -847,7 +1159,7 @@ export class PixelLibraryRenderer {
       const pos = this.smoothPos(p.id, p.x, p.y, dt);
       drawList.push({
         y: pos.y + 1,
-        draw: () => this.drawLibrarian(ctx, p, pos.x, pos.y, timeSec),
+        draw: () => this.drawLibrarian(ctx, p, pos.x, pos.y, timeSec, snapshot.gameRoom),
       });
     }
 
@@ -1005,6 +1317,9 @@ export class PixelLibraryRenderer {
         {x: READING_TABLES[1].x + READING_TABLES[1].w / 2, y: READING_TABLES[1].y + 42, r: 95},
         {x: 230, y: 530, r: 85},
       ];
+      if (snapshot.gameRoom === 'rumah_masak') {
+        lightSources.push({x: 685, y: 512, r: 95});
+      }
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -1026,11 +1341,12 @@ export class PixelLibraryRenderer {
   private drawShelf3D(
     ctx: CanvasRenderingContext2D,
     shelf: ShelfDef,
+    gameRoom: GameRoomId,
     highlighted: boolean,
     hasMess: boolean,
     timeSec: number,
   ) {
-    // Subtle 2.5D top parallax offset based on camera offset
+    const isMasak = gameRoom === 'rumah_masak';
     const parallaxX = (shelf.x + shelf.w / 2 - this.camera.x) * 0.015;
 
     // 3D Floor Shadow
@@ -1038,21 +1354,26 @@ export class PixelLibraryRenderer {
     drawRoundedRect(ctx, shelf.x + 6, shelf.y + 8, shelf.w, shelf.h, 8);
     ctx.fill();
 
-    // Front 3D Wood Extrusion Base
-    ctx.fillStyle = '#2d180e';
+    // Front 3D Extrusion Base
+    ctx.fillStyle = isMasak ? '#334155' : '#2d180e';
     drawRoundedRect(ctx, shelf.x, shelf.y + 4, shelf.w, shelf.h, 8);
     ctx.fill();
 
-    // Top Mahogany Cornice
+    // Top Frame
     const woodGrad = ctx.createLinearGradient(shelf.x, shelf.y - 6, shelf.x, shelf.y + shelf.h);
-    woodGrad.addColorStop(0, '#78472e');
-    woodGrad.addColorStop(1, '#472819');
+    if (isMasak) {
+      woodGrad.addColorStop(0, '#94a3b8');
+      woodGrad.addColorStop(1, '#475569');
+    } else {
+      woodGrad.addColorStop(0, '#78472e');
+      woodGrad.addColorStop(1, '#472819');
+    }
     ctx.fillStyle = woodGrad;
     drawRoundedRect(ctx, shelf.x + parallaxX, shelf.y - 4, shelf.w, shelf.h - 2, 8);
     ctx.fill();
 
-    // Recessed Dark Shelf Interior
-    ctx.fillStyle = '#211109';
+    // Recessed Interior
+    ctx.fillStyle = isMasak ? '#1e293b' : '#211109';
     drawRoundedRect(
       ctx,
       shelf.x + 7 + parallaxX,
@@ -1063,30 +1384,110 @@ export class PixelLibraryRenderer {
     );
     ctx.fill();
 
-    // Rounded Shaded 3D Book Spines
-    const spinePal = [shelf.color, '#b91c1c', '#1d4ed8', '#047857', '#d97706', '#6d28d9'];
-    if (shelf.orientation === 'horizontal') {
-      const innerW = shelf.w - 18;
-      for (let bx = 0; bx < innerW - 6; bx += 9) {
-        const col = spinePal[(bx / 9 + shelf.label.length) % spinePal.length];
-        const bh = shelf.h - 22 - ((bx / 9) % 3) * 3;
-        const by = shelf.y + 5 + (shelf.h - 22 - bh);
-        ctx.fillStyle = col;
-        drawRoundedRect(ctx, shelf.x + 9 + parallaxX + bx, by, 7, bh, 2);
+    if (isMasak) {
+      const ix = shelf.x + 9 + parallaxX;
+      const iy = shelf.y + 5;
+      const iw = shelf.w - 18;
+      const ih = shelf.h - 18;
+
+      if (shelf.id === 'grill') {
+        // Sizzling Grill Grates & Burgers
+        ctx.fillStyle = '#0f172a';
+        drawRoundedRect(ctx, ix + 4, iy + 4, iw - 8, ih - 8, 4);
         ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.28)';
-        ctx.fillRect(shelf.x + 10.5 + parallaxX + bx, by + 2, 2, bh - 4);
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        for (let gx = ix + 12; gx < ix + iw - 10; gx += 12) {
+          ctx.beginPath();
+          ctx.moveTo(gx, iy + 6);
+          ctx.lineTo(gx, iy + ih - 6);
+          ctx.stroke();
+        }
+        for (const ox of [36, 86, 134]) {
+          ctx.fillStyle = '#9a3412';
+          ctx.beginPath();
+          ctx.arc(ix + ox, iy + ih / 2, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.arc(ix + ox - 2, iy + ih / 2 - 2, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (shelf.id === 'wok') {
+        // Two Hot Woks with Flame Rings
+        for (const ox of [52, 124]) {
+          ctx.fillStyle = '#ea580c';
+          ctx.beginPath();
+          ctx.arc(ix + ox, iy + ih / 2, 19, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#18181b';
+          ctx.beginPath();
+          ctx.arc(ix + ox, iy + ih / 2, 15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.arc(ix + ox, iy + ih / 2, 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (shelf.id === 'oven') {
+        // Terracotta Pizza Oven + Golden Pastry Tray
+        ctx.fillStyle = '#b45309';
+        drawRoundedRect(ctx, ix + 10, iy + 5, 76, ih - 10, 6);
+        ctx.fill();
+        ctx.fillStyle = '#f97316';
+        drawRoundedRect(ctx, ix + 24, iy + 11, 48, ih - 22, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(ix + 128, iy + ih / 2, 13, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Vertical Kitchen Stations (Kombo / Bar / Salad)
+        const count = Math.max(3, Math.floor((ih - 10) / 36));
+        for (let i = 0; i < count; i++) {
+          const cy = iy + 18 + i * ((ih - 24) / count);
+          ctx.fillStyle =
+            shelf.id === 'bar'
+              ? i % 2 === 0
+                ? '#38bdf8'
+                : '#78350f'
+              : shelf.id === 'salad'
+                ? '#4ade80'
+                : '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(ix + iw / 2, cy, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
       }
     } else {
-      const innerH = shelf.h - 18;
-      for (let by = 0; by < innerH - 6; by += 9) {
-        const col = spinePal[(by / 9 + shelf.label.length) % spinePal.length];
-        const bw = shelf.w - 22 - ((by / 9) % 3) * 3;
-        ctx.fillStyle = col;
-        drawRoundedRect(ctx, shelf.x + 9 + parallaxX, shelf.y + 5 + by, bw, 7, 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.28)';
-        ctx.fillRect(shelf.x + 11 + parallaxX, shelf.y + 6.5 + by, bw - 4, 2);
+      // Rounded Shaded 3D Book Spines
+      const spinePal = [shelf.color, '#b91c1c', '#1d4ed8', '#047857', '#d97706', '#6d28d9'];
+      if (shelf.orientation === 'horizontal') {
+        const innerW = shelf.w - 18;
+        for (let bx = 0; bx < innerW - 6; bx += 9) {
+          const col = spinePal[(bx / 9 + shelf.label.length) % spinePal.length];
+          const bh = shelf.h - 22 - ((bx / 9) % 3) * 3;
+          const by = shelf.y + 5 + (shelf.h - 22 - bh);
+          ctx.fillStyle = col;
+          drawRoundedRect(ctx, shelf.x + 9 + parallaxX + bx, by, 7, bh, 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.28)';
+          ctx.fillRect(shelf.x + 10.5 + parallaxX + bx, by + 2, 2, bh - 4);
+        }
+      } else {
+        const innerH = shelf.h - 18;
+        for (let by = 0; by < innerH - 6; by += 9) {
+          const col = spinePal[(by / 9 + shelf.label.length) % spinePal.length];
+          const bw = shelf.w - 22 - ((by / 9) % 3) * 3;
+          ctx.fillStyle = col;
+          drawRoundedRect(ctx, shelf.x + 9 + parallaxX, shelf.y + 5 + by, bw, 7, 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.28)';
+          ctx.fillRect(shelf.x + 11 + parallaxX, shelf.y + 6.5 + by, bw - 4, 2);
+        }
       }
     }
 
@@ -1101,7 +1502,7 @@ export class PixelLibraryRenderer {
         ctx,
         shelf.x + shelf.w / 2 + parallaxX,
         shelf.y - 18 + bob,
-        'Ambil di sini!',
+        isMasak ? 'Masak di sini!' : 'Ambil di sini!',
         '#f59e0b',
         '#1c1917',
       );
@@ -1116,40 +1517,64 @@ export class PixelLibraryRenderer {
         ctx,
         shelf.x + shelf.w / 2 + parallaxX,
         shelf.y + shelf.h + 15,
-        'Lorong Berantakan',
+        isMasak ? 'Area Kotor' : 'Lorong Berantakan',
         '#fef3c7',
         '#78350f',
       );
     }
   }
 
-  private drawMessPile(ctx: CanvasRenderingContext2D, mess: MessPile, timeSec: number) {
+  private drawMessPile(
+    ctx: CanvasRenderingContext2D,
+    mess: MessPile,
+    gameRoom: GameRoomId,
+    timeSec: number,
+  ) {
     const x = mess.x;
     const y = mess.y;
+    const isMasak = gameRoom === 'rumah_masak';
+
     ctx.fillStyle = 'rgba(0,0,0,0.24)';
     ctx.beginPath();
     ctx.ellipse(x, y + 8, 18, 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const drawTiltedBook = (ox: number, oy: number, angle: number, color: string) => {
-      ctx.save();
-      ctx.translate(x + ox, y + oy);
-      ctx.rotate(angle);
-      ctx.fillStyle = color;
-      ctx.strokeStyle = '#1c120d';
-      ctx.lineWidth = 1.4;
-      drawRoundedRect(ctx, -9, -5, 18, 10, 2);
+    if (isMasak) {
+      // Sauce spill + dirty stacked plates
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath();
+      ctx.ellipse(x + 4, y + 3, 14, 6, 0.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-7, -2, 14, 3);
-      ctx.restore();
-    };
+      for (let i = 0; i < Math.min(3, mess.severity + 1); i++) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(x - 4, y + 2 - i * 4, 11, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else {
+      const drawTiltedBook = (ox: number, oy: number, angle: number, color: string) => {
+        ctx.save();
+        ctx.translate(x + ox, y + oy);
+        ctx.rotate(angle);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = '#1c120d';
+        ctx.lineWidth = 1.4;
+        drawRoundedRect(ctx, -9, -5, 18, 10, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(-7, -2, 14, 3);
+        ctx.restore();
+      };
 
-    drawTiltedBook(-7, 1, -0.35, '#b91c1c');
-    drawTiltedBook(7, -2, 0.28, '#1d4ed8');
-    if (mess.severity >= 2) {
-      drawTiltedBook(0, 4, 0.12, '#047857');
+      drawTiltedBook(-7, 1, -0.35, '#b91c1c');
+      drawTiltedBook(7, -2, 0.28, '#1d4ed8');
+      if (mess.severity >= 2) {
+        drawTiltedBook(0, 4, 0.12, '#047857');
+      }
     }
 
     if (Math.floor(timeSec * 3 + mess.x) % 2 === 0) {
@@ -1160,7 +1585,114 @@ export class PixelLibraryRenderer {
       ctx.fill();
     }
 
-    this.drawTagBox(ctx, x, y + 21, 'Berantakan · Rapikan', '#fef3c7', '#78350f');
+    this.drawTagBox(
+      ctx,
+      x,
+      y + 21,
+      isMasak ? 'Meja Kotor · Bersihkan' : 'Berantakan · Rapikan',
+      '#fef3c7',
+      '#78350f',
+    );
+  }
+
+  private drawDriveThruVehicle(
+    ctx: CanvasRenderingContext2D,
+    c: Customer,
+    x: number,
+    y: number,
+    dayProgress: number,
+  ) {
+    const color = c.vehicleColor ?? '#dc2626';
+    const isScooter = c.vehicleKind === 'scooter';
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(0, 14, isScooter ? 26 : 42, isScooter ? 10 : 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Night headlights facing left toward pickup window
+    if (dayProgress >= 0.56) {
+      const beamGrad = ctx.createLinearGradient(-44, 0, -105, 0);
+      beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+      beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(-36, -6);
+      ctx.lineTo(-105, -20);
+      ctx.lineTo(-105, 18);
+      ctx.lineTo(-36, 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (isScooter) {
+      // Tires
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(-16, 10, 7, 0, Math.PI * 2);
+      ctx.arc(16, 10, 7, 0, Math.PI * 2);
+      ctx.fill();
+      // Scooter body
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#1c120d';
+      ctx.lineWidth = 2;
+      drawRoundedRect(ctx, -20, -4, 40, 14, 6);
+      ctx.fill();
+      ctx.stroke();
+      // Rider silhouette
+      ctx.fillStyle = c.avatarColor;
+      drawRoundedRect(ctx, -4, -18, 13, 15, 4);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(2, -23, 7, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Car body
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.2;
+      drawRoundedRect(ctx, -40, -10, 80, 22, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cabin roof & windshield
+      ctx.fillStyle = '#e2e8f0';
+      drawRoundedRect(ctx, -24, -22, 46, 15, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1e293b';
+      drawRoundedRect(ctx, -20, -19, 17, 10, 2);
+      ctx.fill();
+      drawRoundedRect(ctx, 2, -19, 16, 10, 2);
+      ctx.fill();
+
+      // Headlight & Tail light
+      ctx.fillStyle = '#fef08a';
+      drawRoundedRect(ctx, -41, -4, 4, 8, 2);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      drawRoundedRect(ctx, 37, -4, 4, 8, 2);
+      ctx.fill();
+
+      // Wheels
+      for (const wx of [-24, 24]) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(wx, 12, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(wx, 12, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
   }
 
   private drawCustomer(
@@ -1170,31 +1702,39 @@ export class PixelLibraryRenderer {
     y: number,
     ready: boolean,
     timeSec: number,
+    dayProgress: number,
   ) {
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(x, y + 15, 13, 5.5, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const isDriveThru = c.channel === 'drivethru';
 
-    drawDetailedCharacter(ctx, {
-      x,
-      y,
-      facing: 'right',
-      walkPhase: timeSec * 8,
-      isMoving: c.state !== 'WAITING',
-      variant: 'visitor',
-      shirtColor: c.avatarColor,
-      hairColor: c.hairColor,
-      scale: 1.05,
-    });
+    if (isDriveThru) {
+      this.drawDriveThruVehicle(ctx, c, x, y, dayProgress);
+    } else {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 15, 13, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
 
+      drawDetailedCharacter(ctx, {
+        x,
+        y,
+        facing: 'right',
+        walkPhase: timeSec * 8,
+        isMoving: c.state !== 'WAITING',
+        variant: 'visitor',
+        shirtColor: c.avatarColor,
+        hairColor: c.hairColor,
+        scale: 1.05,
+      });
+    }
+
+    const labelOffsetY = isDriveThru ? -68 : -68;
     if (c.state === 'WAITING') {
       const shelf = SHELF_MAP[c.wantedBook.genre];
       const pct = Math.max(0, Math.min(100, Math.round(c.patience)));
-      const bw = 132;
-      const bh = 36;
+      const bw = 138;
+      const bh = 38;
       const bx = Math.round(x - bw / 2);
-      const by = Math.round(y - 68);
+      const by = Math.round(y + labelOffsetY);
 
       ctx.fillStyle = ready ? '#ecfdf5' : pct < 35 ? '#fef2f2' : '#ffffff';
       drawRoundedRect(ctx, bx, by, bw, bh, 7);
@@ -1210,18 +1750,19 @@ export class PixelLibraryRenderer {
       ctx.fillStyle = '#1c1917';
       ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(c.wantedBook.title, bx + 18, by + 15);
+      const titleText = isDriveThru ? `DT · ${c.wantedBook.title}` : c.wantedBook.title;
+      ctx.fillText(titleText, bx + 18, by + 15);
 
       ctx.fillStyle = '#e7e5e4';
-      drawRoundedRect(ctx, bx + 6, by + 23, 82, 6, 3);
+      drawRoundedRect(ctx, bx + 6, by + 23, 84, 6, 3);
       ctx.fill();
       ctx.fillStyle = ready ? '#059669' : pct < 35 ? '#dc2626' : '#d97706';
-      drawRoundedRect(ctx, bx + 6, by + 23, Math.max(4, Math.round((82 * pct) / 100)), 6, 3);
+      drawRoundedRect(ctx, bx + 6, by + 23, Math.max(4, Math.round((84 * pct) / 100)), 6, 3);
       ctx.fill();
 
       ctx.fillStyle = ready ? '#065f46' : '#57534e';
       ctx.font = 'bold 9px "JetBrains Mono", monospace';
-      ctx.fillText(ready ? 'SERAHKAN' : `${pct}%`, bx + 92, by + 29);
+      ctx.fillText(ready ? 'SERAHKAN' : `${pct}%`, bx + 94, by + 29);
     } else if (c.state === 'SATISFIED') {
       this.drawTagBox(ctx, x, y - 38, 'Makasih!', '#047857', '#ffffff');
     } else if (c.state === 'ANGRY') {
@@ -1325,6 +1866,7 @@ export class PixelLibraryRenderer {
     x: number,
     y: number,
     timeSec: number,
+    gameRoom: GameRoomId,
   ) {
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
     ctx.beginPath();
@@ -1337,6 +1879,7 @@ export class PixelLibraryRenderer {
     ctx.ellipse(x, y + 17, 16, 7, 0, 0, Math.PI * 2);
     ctx.stroke();
 
+    const isMasak = gameRoom === 'rumah_masak';
     drawDetailedCharacter(ctx, {
       x,
       y,
@@ -1346,9 +1889,11 @@ export class PixelLibraryRenderer {
       variant: p.characterId,
       scale: 1.12,
       carryingBooks: p.carriedBooks.map((b) => ({color: SHELF_MAP[b.genre].color})),
+      asChef: isMasak,
+      dishes: isMasak,
     });
 
-    const tagBg = p.id === 'p1' ? '#1e3a2f' : '#1e3a5f';
+    const tagBg = p.id === 'p1' ? (isMasak ? '#7c2d12' : '#1e3a2f') : '#1e3a5f';
     const tagText = `${p.id.toUpperCase()} · ${p.name}`;
     this.drawTagBox(ctx, x, y + 31, tagText, tagBg, '#fef3c7');
 

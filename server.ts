@@ -9,6 +9,7 @@ import type {
   CharacterId,
   ChatMessage,
   Difficulty,
+  GameRoomId,
   GenreId,
   PlayerSlotId,
   RoomLobbyState,
@@ -153,6 +154,9 @@ async function bootstrap() {
       if (type === 'room:create') {
         detachClient(ws);
         const code = generateRoomCode();
+        const gameRoom = (msg.gameRoom === 'rumah_masak'
+          ? 'rumah_masak'
+          : 'rumah_buku') as GameRoomId;
         const difficulty = (['santai', 'normal', 'sibuk'].includes(String(msg.difficulty))
           ? msg.difficulty
           : 'normal') as Difficulty;
@@ -160,6 +164,7 @@ async function bootstrap() {
         const p2Character: CharacterId = p1Character === 'rama' ? 'nona' : 'rama';
 
         const engine = new LibraryGameEngine();
+        engine.setGameRoom(gameRoom);
         engine.setDifficulty(difficulty);
 
         const room: CoOpRoom = {
@@ -167,6 +172,7 @@ async function bootstrap() {
           engine,
           lobby: {
             roomCode: code,
+            gameRoom,
             difficulty,
             p1Connected: true,
             p2Connected: false,
@@ -262,6 +268,13 @@ async function bootstrap() {
       if (type === 'lobby:config') {
         if (
           playerId === 'p1' &&
+          (msg.gameRoom === 'rumah_buku' || msg.gameRoom === 'rumah_masak')
+        ) {
+          room.lobby.gameRoom = msg.gameRoom;
+          room.engine.setGameRoom(msg.gameRoom);
+        }
+        if (
+          playerId === 'p1' &&
           typeof msg.difficulty === 'string' &&
           ['santai', 'normal', 'sibuk'].includes(msg.difficulty)
         ) {
@@ -285,6 +298,7 @@ async function bootstrap() {
       if (type === 'game:start') {
         room.lobby.started = true;
         room.engine.startNewGame({
+          gameRoom: room.lobby.gameRoom,
           difficulty: room.lobby.difficulty,
           mode: 'online_coop',
           p1Character: room.lobby.p1Character,
@@ -310,6 +324,7 @@ async function bootstrap() {
 
       if (type === 'game:restart') {
         room.engine.startNewGame({
+          gameRoom: room.lobby.gameRoom,
           difficulty: room.lobby.difficulty,
           mode: 'online_coop',
           p1Character: room.lobby.p1Character,
