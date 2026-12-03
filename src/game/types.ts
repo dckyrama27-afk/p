@@ -1,6 +1,6 @@
 export type GamePhase = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'SHIFT_SUMMARY' | 'GAME_OVER';
 
-export type GameRoomId = 'rumah_buku' | 'rumah_masak';
+export type GameRoomId = 'rumah_buku' | 'rumah_masak' | 'outdoor';
 
 export type GameMode = 'solo' | 'local_coop' | 'online_coop';
 
@@ -12,7 +12,8 @@ export type PlayerSlotId = 'p1' | 'p2';
 
 export type BookGenreId = 'sejarah' | 'sains' | 'sastra' | 'misteri' | 'seni' | 'langka';
 export type KitchenStationId = 'grill' | 'wok' | 'oven' | 'bar' | 'salad' | 'kombo';
-export type GenreId = BookGenreId | KitchenStationId;
+export type OutdoorStationId = 'danau' | 'hutan' | 'semak' | 'api_unggun' | 'bushcraft' | 'kemah';
+export type GenreId = BookGenreId | KitchenStationId | OutdoorStationId;
 
 export type DayPhase = 'PAGI' | 'SIANG' | 'SORE' | 'MALAM';
 
@@ -106,6 +107,61 @@ export interface MessPile {
   age: number;
 }
 
+export type OutdoorNodeKind =
+  | 'fishing_spot'
+  | 'forage_wood'
+  | 'forage_stone'
+  | 'forage_herb'
+  | 'campfire'
+  | 'bushcraft_bench'
+  | 'picnic_table';
+
+export interface OutdoorNode {
+  id: string;
+  kind: OutdoorNodeKind;
+  label: string;
+  x: number;
+  y: number;
+  interactX: number;
+  interactY: number;
+  cooldown: number;
+  maxCooldown: number;
+}
+
+export interface OutdoorWildlife {
+  id: string;
+  species: 'rabbit' | 'deer' | 'duck';
+  name: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  facing: 'left' | 'right';
+  state: 'ROAMING' | 'HUNTED';
+  timer: number;
+}
+
+export interface OutdoorCampState {
+  campfireLevel: number;
+  tentBuilt: boolean;
+  dockUpgraded: boolean;
+  lanternsLit: boolean;
+  fishCaught: number;
+  gameHunted: number;
+  mealsCooked: number;
+  craftsDone: number;
+  activeQuestLabel: string;
+  activeQuestTarget: number;
+  activeQuestProgress: number;
+  activeQuestKind: 'fish' | 'hunt' | 'cook' | 'craft' | 'picnic';
+}
+
+export interface OutdoorWorldState {
+  nodes: OutdoorNode[];
+  wildlife: OutdoorWildlife[];
+  camp: OutdoorCampState;
+}
+
 export type LibrarianActionType =
   | 'IDLE'
   | 'SEARCH_SHELF'
@@ -113,7 +169,13 @@ export type LibrarianActionType =
   | 'TIDY_MESS'
   | 'SCOLD_READER'
   | 'CATCH_THIEF'
-  | 'GREET_VISITOR';
+  | 'GREET_VISITOR'
+  | 'FISH'
+  | 'HUNT'
+  | 'FORAGE'
+  | 'COOK_CAMPFIRE'
+  | 'BUSHCRAFT'
+  | 'SHARE_MEAL';
 
 export interface LibrarianTask {
   type: Exclude<LibrarianActionType, 'IDLE'>;
@@ -191,6 +253,7 @@ export interface GameSnapshot {
   customers: Customer[];
   visitors: Visitor[];
   messPiles: MessPile[];
+  outdoor?: OutdoorWorldState;
   feedbacks: FloatingFeedback[];
   particleBursts: ParticleBurst[];
   stats: ShiftStats;

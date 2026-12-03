@@ -35,6 +35,7 @@ export type PlayerActionPayload =
   | {kind: 'customerClick'; customerId?: string}
   | {kind: 'messClick'; messId: string}
   | {kind: 'visitorClick'; visitorId: string}
+  | {kind: 'outdoorNodeClick'; nodeId: string}
   | {kind: 'dropBook'; bookId: string}
   | {kind: 'keyState'; key: string; isDown: boolean}
   | {kind: 'analogMove'; vx: number; vy: number}
@@ -746,6 +747,8 @@ export class MultiplayerClient {
     else if (action.kind === 'messClick') this.hostEngine.handleMessClick(playerId, action.messId);
     else if (action.kind === 'visitorClick')
       this.hostEngine.handleVisitorClick(playerId, action.visitorId);
+    else if (action.kind === 'outdoorNodeClick')
+      this.hostEngine.handleOutdoorNodeClick(playerId, action.nodeId);
     else if (action.kind === 'dropBook') this.hostEngine.dropCarriedBook(playerId, action.bookId);
     else if (action.kind === 'keyState')
       this.hostEngine.setKeyState(playerId, action.key, action.isDown);

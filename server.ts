@@ -154,8 +154,8 @@ async function bootstrap() {
       if (type === 'room:create') {
         detachClient(ws);
         const code = generateRoomCode();
-        const gameRoom = (msg.gameRoom === 'rumah_masak'
-          ? 'rumah_masak'
+        const gameRoom = (msg.gameRoom === 'rumah_masak' || msg.gameRoom === 'outdoor'
+          ? msg.gameRoom
           : 'rumah_buku') as GameRoomId;
         const difficulty = (['santai', 'normal', 'sibuk'].includes(String(msg.difficulty))
           ? msg.difficulty
@@ -268,7 +268,9 @@ async function bootstrap() {
       if (type === 'lobby:config') {
         if (
           playerId === 'p1' &&
-          (msg.gameRoom === 'rumah_buku' || msg.gameRoom === 'rumah_masak')
+          (msg.gameRoom === 'rumah_buku' ||
+            msg.gameRoom === 'rumah_masak' ||
+            msg.gameRoom === 'outdoor')
         ) {
           room.lobby.gameRoom = msg.gameRoom;
           room.engine.setGameRoom(msg.gameRoom);
@@ -352,6 +354,8 @@ async function bootstrap() {
           room.engine.handleMessClick(playerId, String(action.messId));
         } else if (kind === 'visitorClick') {
           room.engine.handleVisitorClick(playerId, String(action.visitorId));
+        } else if (kind === 'outdoorNodeClick') {
+          room.engine.handleOutdoorNodeClick(playerId, String(action.nodeId));
         } else if (kind === 'dropBook') {
           room.engine.dropCarriedBook(playerId, String(action.bookId));
         } else if (kind === 'keyState') {

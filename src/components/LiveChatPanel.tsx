@@ -30,6 +30,14 @@ const MASAK_PHRASES = [
   'Mantap!',
 ];
 
+const OUTDOOR_PHRASES = [
+  'Ayo memancing!',
+  'Aku berburu dulu',
+  'Masak di api unggun',
+  'Upgrade kemah!',
+  'Liburan seru!',
+];
+
 function formatChatTime(ts: number): string {
   const d = new Date(ts);
   const hh = String(d.getHours()).padStart(2, '0');
@@ -48,7 +56,12 @@ export function LiveChatPanel({
   onToggleOpen,
   onSend,
 }: LiveChatPanelProps) {
-  const quickPhrases = gameRoom === 'rumah_masak' ? MASAK_PHRASES : BUKU_PHRASES;
+  const quickPhrases =
+    gameRoom === 'outdoor'
+      ? OUTDOOR_PHRASES
+      : gameRoom === 'rumah_masak'
+        ? MASAK_PHRASES
+        : BUKU_PHRASES;
   const [draft, setDraft] = useState('');
   const [localSender, setLocalSender] = useState<PlayerSlotId>(mySlot);
   const [recentBannerMsg, setRecentBannerMsg] = useState<ChatMessage | null>(null);

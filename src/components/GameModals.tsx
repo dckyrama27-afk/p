@@ -22,7 +22,10 @@ export function GameModals({
           <div className="space-y-1">
             <h2 className="font-display text-2xl font-bold text-[#1c1917]">Permainan Dijeda</h2>
             <p className="text-sm text-stone-600">
-              Shift {snapshot.shift} · Skor saat ini{' '}
+              {snapshot.gameRoom === 'outdoor'
+                ? `Hari Libur ${snapshot.shift}`
+                : `Shift ${snapshot.shift}`}{' '}
+              · Skor saat ini{' '}
               <span className="font-mono font-bold">{snapshot.score.toLocaleString('id-ID')}</span>
             </p>
           </div>
@@ -55,6 +58,8 @@ export function GameModals({
   }
 
   const isMasak = snapshot.gameRoom === 'rumah_masak';
+  const isOutdoor = snapshot.gameRoom === 'outdoor';
+  const camp = snapshot.outdoor?.camp;
 
   if (snapshot.phase === 'SHIFT_SUMMARY') {
     const s = snapshot.stats;
@@ -62,48 +67,56 @@ export function GameModals({
       <div className="fixed inset-0 z-40 bg-stone-950/65 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
         <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
           <div className="space-y-1">
-            <p className="text-xs font-bold text-emerald-800">Laporan Akhir Shift</p>
+            <p className="text-xs font-bold text-emerald-800">
+              {isOutdoor ? 'Catatan Liburan Alam' : 'Laporan Akhir Shift'}
+            </p>
             <h2 className="font-display text-3xl font-bold text-[#1c1917]">
-              Shift {snapshot.shift} Selesai!
+              {isOutdoor ? `Hari Libur ${snapshot.shift} Selesai!` : `Shift ${snapshot.shift} Selesai!`}
             </h2>
             <p className="text-sm text-stone-600">
-              {isMasak
-                ? 'Dapur tertib dan antrean lancar. Reputasi dipulihkan +1 untuk shift berikutnya.'
-                : 'Perpustakaan aman dan tertib. Reputasi dipulihkan +1 untuk shift berikutnya.'}
+              {isOutdoor
+                ? 'Semua bangunan & alat bushcraft kemah tetap tersimpan untuk hari liburan berikutnya!'
+                : isMasak
+                  ? 'Dapur tertib dan antrean lancar. Reputasi dipulihkan +1 untuk shift berikutnya.'
+                  : 'Perpustakaan aman dan tertib. Reputasi dipulihkan +1 untuk shift berikutnya.'}
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
               <div className="text-stone-500 text-xs">
-                {isMasak ? 'Hidangan Disajikan' : 'Buku Terjual'}
+                {isOutdoor ? 'Ikan Dipancing' : isMasak ? 'Hidangan Disajikan' : 'Buku Terjual'}
               </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
-                {s.booksSold}
+                {isOutdoor && camp ? camp.fishCaught : s.booksSold}
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
               <div className="text-stone-500 text-xs">
-                {isMasak ? 'Meja Dibersihkan' : 'Buku Dirapikan'}
+                {isOutdoor ? 'Hasil Berburu' : isMasak ? 'Meja Dibersihkan' : 'Buku Dirapikan'}
               </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
-                {s.booksTidied}
+                {isOutdoor && camp ? camp.gameHunted : s.booksTidied}
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
               <div className="text-stone-500 text-xs">
-                {isMasak ? 'Tamu Dilayani' : 'Pembaca Ditegur'}
+                {isOutdoor ? 'Masakan Api Unggun' : isMasak ? 'Tamu Dilayani' : 'Pembaca Ditegur'}
               </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
-                {s.readersShushed}
+                {isOutdoor && camp ? camp.mealsCooked : s.readersShushed}
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
               <div className="text-stone-500 text-xs">
-                {isMasak ? 'Order Drive-Thru' : 'Pencuri Dicegat'}
+                {isOutdoor ? 'Karya Bushcraft' : isMasak ? 'Order Drive-Thru' : 'Pencuri Dicegat'}
               </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
-                {isMasak ? s.driveThruServed : s.thievesCaught}
+                {isOutdoor && camp
+                  ? camp.craftsDone
+                  : isMasak
+                    ? s.driveThruServed
+                    : s.thievesCaught}
               </div>
             </div>
           </div>
@@ -120,7 +133,9 @@ export function GameModals({
               onClick={onNextShift}
               className="px-5 py-2.5 rounded-lg bg-[#1e3a2f] text-white text-sm font-bold pixel-btn cursor-pointer whitespace-nowrap"
             >
-              Lanjut ke Shift {snapshot.shift + 1}
+              {isOutdoor
+                ? `Lanjut Hari Libur ${snapshot.shift + 1}`
+                : `Lanjut ke Shift ${snapshot.shift + 1}`}
             </button>
           </div>
         </div>

@@ -3,12 +3,17 @@ import {
   BellRing,
   BookOpen,
   Car,
+  Compass,
   DoorOpen,
+  Fish,
+  Flame,
   Gamepad2,
+  Hammer,
   QrCode,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Trees,
   User,
   Users,
   UtensilsCrossed,
@@ -88,6 +93,32 @@ const TASKS_BY_ROOM: Record<
         'Suasana aman tanpa maling! Penuhi panggilan tamu meja makan yang butuh saus, tisu, atau tambahan minum.',
     },
   ],
+  outdoor: [
+    {
+      icon: Fish,
+      title: 'Memancing di Danau',
+      description:
+        'Berjalan ke dermaga kayu atau tepi danau barat untuk memancing ikan segar bersama Rama & Nona.',
+    },
+    {
+      icon: Compass,
+      title: 'Berburu di Hutan',
+      description:
+        'Lacak rusa, kelinci, dan bebek liar yang berkeliaran di padang rumput dan hutan pinus.',
+    },
+    {
+      icon: Flame,
+      title: 'Memasak Api Unggun',
+      description:
+        'Olah hasil pancingan, buruan, dan herba di atas api unggun hangat lalu sajikan di meja piknik.',
+    },
+    {
+      icon: Hammer,
+      title: 'Bushcrafting Kemah',
+      description:
+        'Kumpulkan kayu, batu sungai, dan herba untuk membangun tenda liburan, perapian Lv.2, dermaga bambu, dan lentera.',
+    },
+  ],
 };
 
 export function TitleScreen({
@@ -157,61 +188,48 @@ export function TitleScreen({
 
       {/* Main Content */}
       <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-7 flex-1 flex flex-col justify-center gap-5 sm:gap-6">
-        {/* Room Selector Hub */}
-        <section id="pilih-ruangan" aria-label="Pilih Ruangan Mini Game" className="space-y-2.5">
+        {/* Efficient Room Selector Hub: Symbol & Name Only */}
+        <section id="pilih-ruangan" aria-label="Pilih Ruangan Mini Game" className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <div className="text-xs sm:text-sm font-bold text-stone-700 uppercase tracking-wider">
-              Pilih Ruangan Mini Game (2 Ruangan Tersedia)
+              Pilih Ruangan
             </div>
             <span className="font-mono text-xs text-stone-600 sm:hidden">
               Rekor: {highScore.toLocaleString('id-ID')}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {(['rumah_buku', 'rumah_masak'] as GameRoomId[]).map((roomId) => {
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
+            {(['rumah_buku', 'rumah_masak', 'outdoor'] as GameRoomId[]).map((roomId) => {
               const room = ROOM_PROFILES[roomId];
               const isSelected = selectedRoom === roomId;
-              const RoomIcon = roomId === 'rumah_masak' ? UtensilsCrossed : BookOpen;
+              const RoomIcon =
+                roomId === 'rumah_masak'
+                  ? UtensilsCrossed
+                  : roomId === 'outdoor'
+                    ? Trees
+                    : BookOpen;
               return (
                 <button
                   key={roomId}
                   type="button"
                   onClick={() => onSelectRoom(roomId)}
-                  className={`p-3.5 sm:p-4 rounded-xl border-2 text-left transition-all cursor-pointer flex items-start gap-3.5 ${
+                  aria-pressed={isSelected}
+                  className={`px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border-2 transition-all cursor-pointer flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-2 sm:gap-3 ${
                     isSelected
                       ? 'bg-[#faf5ea] border-[#1c120d] shadow-[0_4px_0_#1c120d]'
                       : 'bg-[#f4ecdc] border-stone-400 hover:bg-[#faf5ea] hover:border-stone-600'
                   }`}
                 >
                   <div
-                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg border-2 border-[#1c120d] flex items-center justify-center text-white shrink-0"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg border-2 border-[#1c120d] flex items-center justify-center text-white shrink-0"
                     style={{backgroundColor: room.accentColor}}
                   >
-                    <RoomIcon className="w-6 h-6" />
+                    <RoomIcon className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-bold text-stone-600">
-                        {room.roomNumber} · {room.subtitle}
-                      </span>
-                      <span
-                        className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
-                          isSelected
-                            ? 'bg-amber-200 border-[#1c120d] text-[#1c120d]'
-                            : 'bg-white border-stone-300 text-stone-600'
-                        }`}
-                      >
-                        {isSelected ? 'Ruangan Aktif' : 'Pilih Ruang'}
-                      </span>
-                    </div>
-                    <div className="font-display text-xl sm:text-2xl font-bold text-[#1c1917] leading-tight">
-                      {room.name}
-                    </div>
-                    <p className="text-xs text-stone-600 leading-snug line-clamp-2">
-                      {room.description}
-                    </p>
-                  </div>
+                  <span className="font-display text-sm sm:text-xl font-bold text-[#1c1917] leading-tight text-center sm:text-left truncate">
+                    {room.name}
+                  </span>
                 </button>
               );
             })}

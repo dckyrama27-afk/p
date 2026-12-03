@@ -75,6 +75,9 @@ function DayPhaseBadge({
       {isNight && gameRoom === 'rumah_masak' && (
         <span className="hidden xl:inline text-amber-800">· Ramai Malam</span>
       )}
+      {gameRoom === 'outdoor' && (
+        <span className="hidden xl:inline text-emerald-800">· Liburan Santai</span>
+      )}
     </div>
   );
 }
@@ -95,6 +98,8 @@ export function GameHudTop({
   const quiet = Math.round(snapshot.quietness);
   const order = Math.round(snapshot.orderliness);
   const isPaused = snapshot.phase === 'PAUSED';
+  const isOutdoor = snapshot.gameRoom === 'outdoor';
+  const camp = snapshot.outdoor?.camp;
 
   return (
     <header className="w-full bg-[#faf5ea] border-b-2 border-[#2e1c14] shrink-0 relative z-50">
@@ -119,8 +124,12 @@ export function GameHudTop({
             ·
           </span>
           <div className="flex items-center gap-1 text-[11px] sm:text-xs text-stone-700 whitespace-nowrap shrink-0">
-            <span className="font-bold hidden md:inline">Shift {snapshot.shift}</span>
-            <span className="font-bold md:hidden">S{snapshot.shift}</span>
+            <span className="font-bold hidden md:inline">
+              {isOutdoor ? `Hari ${snapshot.shift}` : `Shift ${snapshot.shift}`}
+            </span>
+            <span className="font-bold md:hidden">
+              {isOutdoor ? `H${snapshot.shift}` : `S${snapshot.shift}`}
+            </span>
             <span aria-hidden="true">·</span>
             <span
               className={`font-mono font-bold tabular-nums ${
@@ -151,50 +160,81 @@ export function GameHudTop({
             )}
           </div>
 
-          {/* Mobile compact Hearts vs Desktop full Hearts */}
-          <div
-            className="flex items-center gap-0.5 whitespace-nowrap"
-            aria-label={`Reputasi ${snapshot.reputation} dari ${snapshot.maxReputation}`}
-          >
-            <div className="flex md:hidden items-center gap-0.5 font-mono font-bold text-red-700">
-              <Heart className="w-3.5 h-3.5 fill-red-600 text-red-600" />
-              <span>{snapshot.reputation}</span>
-            </div>
-            <div className="hidden md:flex items-center gap-0.5">
-              {Array.from({length: snapshot.maxReputation}).map((_, i) => (
-                <Heart
-                  key={i}
-                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
-                    i < snapshot.reputation
-                      ? 'fill-red-600 text-red-600'
-                      : 'fill-stone-200 text-stone-300'
+          {isOutdoor && camp ? (
+            <>
+              <div className="flex items-center gap-1 whitespace-nowrap text-xs">
+                <span className="text-stone-500 text-[10px] sm:text-xs">Ikan</span>
+                <span className="font-mono font-bold tabular-nums text-sky-800">
+                  {camp.fishCaught}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 whitespace-nowrap text-xs">
+                <span className="text-stone-500 text-[10px] sm:text-xs">Buruan</span>
+                <span className="font-mono font-bold tabular-nums text-emerald-800">
+                  {camp.gameHunted}
+                </span>
+              </div>
+              <div className="hidden sm:flex items-center gap-1 whitespace-nowrap text-xs">
+                <span className="text-stone-500 text-xs">Masak</span>
+                <span className="font-mono font-bold tabular-nums text-amber-800">
+                  {camp.mealsCooked}
+                </span>
+              </div>
+              <div className="hidden sm:flex items-center gap-1 whitespace-nowrap text-xs">
+                <span className="text-stone-500 text-xs">Craft</span>
+                <span className="font-mono font-bold tabular-nums text-stone-800">
+                  {camp.craftsDone}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Mobile compact Hearts vs Desktop full Hearts */}
+              <div
+                className="flex items-center gap-0.5 whitespace-nowrap"
+                aria-label={`Reputasi ${snapshot.reputation} dari ${snapshot.maxReputation}`}
+              >
+                <div className="flex md:hidden items-center gap-0.5 font-mono font-bold text-red-700">
+                  <Heart className="w-3.5 h-3.5 fill-red-600 text-red-600" />
+                  <span>{snapshot.reputation}</span>
+                </div>
+                <div className="hidden md:flex items-center gap-0.5">
+                  {Array.from({length: snapshot.maxReputation}).map((_, i) => (
+                    <Heart
+                      key={i}
+                      className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                        i < snapshot.reputation
+                          ? 'fill-red-600 text-red-600'
+                          : 'fill-stone-200 text-stone-300'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="hidden sm:flex items-center gap-1 whitespace-nowrap">
+                <span className="text-stone-500 text-xs">Tenang</span>
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    quiet < 60 ? 'text-red-700' : 'text-emerald-800'
                   }`}
-                />
-              ))}
-            </div>
-          </div>
+                >
+                  {quiet}%
+                </span>
+              </div>
 
-          <div className="hidden sm:flex items-center gap-1 whitespace-nowrap">
-            <span className="text-stone-500 text-xs">Tenang</span>
-            <span
-              className={`font-mono font-bold tabular-nums ${
-                quiet < 60 ? 'text-red-700' : 'text-emerald-800'
-              }`}
-            >
-              {quiet}%
-            </span>
-          </div>
-
-          <div className="hidden sm:flex items-center gap-1 whitespace-nowrap">
-            <span className="text-stone-500 text-xs">Rapi</span>
-            <span
-              className={`font-mono font-bold tabular-nums ${
-                order < 60 ? 'text-amber-700' : 'text-emerald-800'
-              }`}
-            >
-              {order}%
-            </span>
-          </div>
+              <div className="hidden sm:flex items-center gap-1 whitespace-nowrap">
+                <span className="text-stone-500 text-xs">Rapi</span>
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    order < 60 ? 'text-amber-700' : 'text-emerald-800'
+                  }`}
+                >
+                  {order}%
+                </span>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Zone 3: Chat, Fullscreen, Options & Pause */}
@@ -280,16 +320,20 @@ export function GameHudBottom({
       ? snapshot.players.find((p) => p.id !== myPlayer?.id)
       : undefined;
   const isMasak = snapshot.gameRoom === 'rumah_masak';
+  const isOutdoor = snapshot.gameRoom === 'outdoor';
+  const camp = snapshot.outdoor?.camp;
+  const maxCarry = isOutdoor ? 4 : 2;
 
   return (
     <footer className="w-full bg-[#faf5ea] border-t-2 border-[#2e1c14] shrink-0 relative z-30">
       <div className="max-w-[1280px] mx-auto px-2 sm:px-6 h-9 sm:h-auto sm:py-1.5 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
-        {/* Player Satchels / Tray */}
+        {/* Player Satchels / Tray / Tas Alam */}
         <div className="flex items-center gap-2 shrink-0">
           {myPlayer && (
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] sm:text-xs font-bold text-[#1e3a2f] whitespace-nowrap">
-                {myPlayer.name.split(' ')[0]} ({myPlayer.carriedBooks.length}/2):
+                {isOutdoor ? 'Tas Alam' : myPlayer.name.split(' ')[0]} ({myPlayer.carriedBooks.length}/
+                {maxCarry}):
               </span>
               {myPlayer.carriedBooks.length === 0 ? (
                 <span className="text-[11px] sm:text-xs text-stone-500 whitespace-nowrap">
@@ -306,7 +350,7 @@ export function GameHudBottom({
                       >
                         <span
                           className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
-                          style={{backgroundColor: shelf.color}}
+                          style={{backgroundColor: shelf?.color ?? '#2d5a27'}}
                         />
                         <span className="font-bold text-stone-900 whitespace-nowrap">
                           {book.title}
@@ -341,70 +385,88 @@ export function GameHudBottom({
           )}
         </div>
 
-        {/* Active Customer & Drive-Thru Queue */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[11px] sm:text-xs font-bold text-stone-600 whitespace-nowrap">
-            {isMasak ? 'Order:' : 'Kasir:'}
-          </span>
-          {waiting.length === 0 ? (
-            <span className="text-[11px] sm:text-xs text-stone-500 whitespace-nowrap">
-              Belum ada antrean
+        {/* Active Customer Queue or Outdoor Holiday Quest */}
+        {isOutdoor && camp ? (
+          <div className="flex items-center gap-1.5 shrink-0 pointer-events-none">
+            <span className="text-[11px] sm:text-xs font-bold text-[#2d5a27] whitespace-nowrap">
+              Misi Liburan:
             </span>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              {waiting.map((c) => {
-                const shelf = SHELF_MAP[c.wantedBook.genre];
-                const ready = snapshot.players.some((p) =>
-                  p.carriedBooks.some((b) => b.id === c.wantedBook.id),
-                );
-                const isDt = c.channel === 'drivethru';
-                return joystickOnly ? (
-                  <div
-                    key={c.id}
-                    className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded border text-[11px] sm:text-xs whitespace-nowrap pointer-events-none ${
-                      ready
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
-                        : isDt
-                          ? 'bg-amber-50 border-amber-400 text-amber-950'
-                          : 'bg-white border-stone-400 text-stone-800'
-                    }`}
-                  >
-                    <span
-                      className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
-                      style={{backgroundColor: shelf.color}}
-                    />
-                    {isDt && <span className="font-mono font-bold text-[10px] text-amber-800">DT</span>}
-                    <span>{c.wantedBook.title}</span>
-                    <span className="text-stone-400">·</span>
-                    <span className="text-stone-600">{shelf.shortLabel}</span>
-                  </div>
-                ) : (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => onHighlightCustomerShelf(c.wantedBook.genre, c.id)}
-                    className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded border text-[11px] sm:text-xs cursor-pointer whitespace-nowrap ${
-                      ready
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
-                        : isDt
-                          ? 'bg-amber-50 border-amber-400 text-amber-950 hover:bg-amber-100'
-                          : 'bg-white border-stone-400 text-stone-800 hover:bg-stone-100'
-                    }`}
-                  >
-                    <span
-                      className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
-                      style={{backgroundColor: shelf.color}}
-                    />
-                    {isDt && <span className="font-mono font-bold text-[10px] text-amber-800">DT</span>}
-                    <span>{c.wantedBook.title}</span>
-                    <span className="text-stone-400">·</span>
-                    <span className="text-stone-600">{shelf.shortLabel}</span>
-                  </button>
-                );
-              })}
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500 bg-emerald-50 text-[11px] sm:text-xs font-bold text-emerald-950 whitespace-nowrap">
+              <span>{camp.activeQuestLabel}</span>
+              <span className="font-mono text-emerald-800">
+                {camp.activeQuestProgress}/{camp.activeQuestTarget}
+              </span>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[11px] sm:text-xs font-bold text-stone-600 whitespace-nowrap">
+              {isMasak ? 'Order:' : 'Kasir:'}
+            </span>
+            {waiting.length === 0 ? (
+              <span className="text-[11px] sm:text-xs text-stone-500 whitespace-nowrap">
+                Belum ada antrean
+              </span>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                {waiting.map((c) => {
+                  const shelf = SHELF_MAP[c.wantedBook.genre];
+                  const ready = snapshot.players.some((p) =>
+                    p.carriedBooks.some((b) => b.id === c.wantedBook.id),
+                  );
+                  const isDt = c.channel === 'drivethru';
+                  return joystickOnly ? (
+                    <div
+                      key={c.id}
+                      className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded border text-[11px] sm:text-xs whitespace-nowrap pointer-events-none ${
+                        ready
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
+                          : isDt
+                            ? 'bg-amber-50 border-amber-400 text-amber-950'
+                            : 'bg-white border-stone-400 text-stone-800'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
+                        style={{backgroundColor: shelf.color}}
+                      />
+                      {isDt && (
+                        <span className="font-mono font-bold text-[10px] text-amber-800">DT</span>
+                      )}
+                      <span>{c.wantedBook.title}</span>
+                      <span className="text-stone-400">·</span>
+                      <span className="text-stone-600">{shelf.shortLabel}</span>
+                    </div>
+                  ) : (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => onHighlightCustomerShelf(c.wantedBook.genre, c.id)}
+                      className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded border text-[11px] sm:text-xs cursor-pointer whitespace-nowrap ${
+                        ready
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
+                          : isDt
+                            ? 'bg-amber-50 border-amber-400 text-amber-950 hover:bg-amber-100'
+                            : 'bg-white border-stone-400 text-stone-800 hover:bg-stone-100'
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0"
+                        style={{backgroundColor: shelf.color}}
+                      />
+                      {isDt && (
+                        <span className="font-mono font-bold text-[10px] text-amber-800">DT</span>
+                      )}
+                      <span>{c.wantedBook.title}</span>
+                      <span className="text-stone-400">·</span>
+                      <span className="text-stone-600">{shelf.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </footer>
   );

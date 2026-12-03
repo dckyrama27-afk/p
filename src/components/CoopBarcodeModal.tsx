@@ -1,6 +1,17 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import QRCode from 'qrcode';
-import {Camera, Check, Copy, Download, QrCode, Users, X} from 'lucide-react';
+import {
+  BookOpen,
+  Camera,
+  Check,
+  Copy,
+  Download,
+  QrCode,
+  Trees,
+  Users,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
 import {CHARACTER_PROFILES, DIFFICULTY_CONFIG, ROOM_PROFILES} from '../game/constants';
 import type {TransportMode} from '../game/multiplayerClient';
 import type {
@@ -563,26 +574,33 @@ export function CoopBarcodeModal({
                   )}
                 </div>
 
-                {/* Room Selector (Host) */}
+                {/* Room Selector (Host) - Symbol & Name Only */}
                 <div className="pt-1 space-y-1.5">
                   <div className="text-xs font-bold text-stone-600">Ruangan Mini Game</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(['rumah_buku', 'rumah_masak'] as GameRoomId[]).map((rid) => {
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['rumah_buku', 'rumah_masak', 'outdoor'] as GameRoomId[]).map((rid) => {
                       const active = lobby.gameRoom === rid;
                       const prof = ROOM_PROFILES[rid];
+                      const Icon =
+                        rid === 'rumah_masak'
+                          ? UtensilsCrossed
+                          : rid === 'outdoor'
+                            ? Trees
+                            : BookOpen;
                       return (
                         <button
                           key={rid}
                           type="button"
                           disabled={playerSlot !== 'p1'}
                           onClick={() => onUpdateLobbyConfig({gameRoom: rid})}
-                          className={`py-1.5 px-2.5 rounded text-xs font-bold border cursor-pointer disabled:cursor-default ${
+                          className={`py-1.5 px-2 rounded text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-default ${
                             active
                               ? 'bg-[#1e3a2f] text-white border-[#1e3a2f]'
                               : 'bg-white text-stone-700 border-stone-300'
                           }`}
                         >
-                          {prof.roomNumber} · {prof.name}
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{prof.name}</span>
                         </button>
                       );
                     })}

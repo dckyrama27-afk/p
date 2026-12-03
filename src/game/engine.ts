@@ -6,6 +6,7 @@ import {
   CHARACTER_PROFILES,
   COOKING_MESS_SPOTS,
   COUNTER_INTERACT_POS,
+  createInitialOutdoorNodes,
   CUSTOMER_QUEUE_SLOTS,
   DIFFICULTY_CONFIG,
   DINER_CALL_PHRASES,
@@ -20,11 +21,19 @@ import {
   MENU_CATALOG,
   MESS_SPAWN_SPOTS,
   NOISE_PHRASES,
+  OUTDOOR_COOKED_ITEMS,
+  OUTDOOR_CRAFT_ITEMS,
+  OUTDOOR_FISH_ITEMS,
+  OUTDOOR_FORAGE_ITEMS,
+  OUTDOOR_HEIGHT,
+  OUTDOOR_MEAT_ITEMS,
+  OUTDOOR_P1_START_POS,
+  OUTDOOR_P2_START_POS,
+  OUTDOOR_WIDTH,
   P1_START_POS,
   P2_START_POS,
   READING_SEATS,
   SHELF_MAP,
-  SHELVES,
   VEHICLE_COLORS,
   VISITOR_NAMES,
 } from './constants.ts';
@@ -40,15 +49,18 @@ import type {
   GameSnapshot,
   GenreId,
   LibrarianState,
+  OutdoorCampState,
+  OutdoorWildlife,
+  OutdoorWorldState,
   ParticleBurst,
   PlayerSlotId,
   ShiftStats,
 } from './types.ts';
 
 function highScoreKey(room: GameRoomId): string {
-  return room === 'rumah_masak'
-    ? 'rumah_masak_high_score_v1'
-    : 'lentera_pustaka_high_score_v1';
+  if (room === 'rumah_masak') return 'rumah_masak_high_score_v1';
+  if (room === 'outdoor') return 'rumah_outdoor_high_score_v1';
+  return 'lentera_pustaka_high_score_v1';
 }
 
 function emptyStats(): ShiftStats {
@@ -165,6 +177,10 @@ export class LibraryGameEngine {
     return this.state.gameRoom === 'rumah_masak';
   }
 
+  private get isOutdoor(): boolean {
+    return this.state.gameRoom === 'outdoor';
+  }
+
   private get entrancePos() {
     return this.isMasak ? MASAK_ENTRANCE_POS : ENTRANCE_POS;
   }
@@ -178,6 +194,52 @@ export class LibraryGameEngine {
     return `${prefix}-${this.uidCounter}`;
   }
 
+  private createOutdoorWildlife(): OutdoorWildlife[] {
+    const spots: Array<{species: OutdoorWildlife['species']; name: string; x: number; y: number}> = [
+      {species: 'rabbit', name: 'Kelinci Hutan', x: 1210, y: 310},
+      {species: 'deer', name: 'Rusa Muda', x: 1450, y: 270},
+      {species: 'rabbit', name: 'Kelinci Abu', x: 1380, y: 650},
+      {species: 'deer', name: 'Rusa Rimba', x: 1520, y: 790},
+      {species: 'duck', name: 'Bebek Liar', x: 640, y: 410},
+      {species: 'rabbit', name: 'Kelinci Cokelat', x: 1180, y: 920},
+    ];
+    return spots.map((s, idx) => ({
+      id: `wild-${idx + 1}`,
+      species: s.species,
+      name: s.name,
+      x: s.x,
+      y: s.y,
+      targetX: s.x,
+      targetY: s.y,
+      facing: idx % 2 === 0 ? 'left' : 'right',
+      state: 'ROAMING',
+      timer: 1 + idx * 0.6,
+    }));
+  }
+
+  private createOutdoorWorld(prevCamp?: OutdoorCampState): OutdoorWorldState {
+    return {
+      nodes: createInitialOutdoorNodes(),
+      wildlife: this.createOutdoorWildlife(),
+      camp: prevCamp
+        ? {...prevCamp}
+        : {
+            campfireLevel: 1,
+            tentBuilt: false,
+            dockUpgraded: false,
+            lanternsLit: false,
+            fishCaught: 0,
+            gameHunted: 0,
+            mealsCooked: 0,
+            craftsDone: 0,
+            activeQuestLabel: 'Pancing 2 Ikan di Danau',
+            activeQuestTarget: 2,
+            activeQuestProgress: 0,
+            activeQuestKind: 'fish',
+          },
+    };
+  }
+
   private createInitialState(
     gameRoom: GameRoomId,
     difficulty: Difficulty,
@@ -187,11 +249,14 @@ export class LibraryGameEngine {
     p2Char: CharacterId,
   ): GameSnapshot {
     const cfg = DIFFICULTY_CONFIG[difficulty];
-    const players: LibrarianState[] = [createLibrarian('p1', p1Char, P1_START_POS)];
+    const p1Pos = gameRoom === 'outdoor' ? OUTDOOR_P1_START_POS : P1_START_POS;
+    const p2Pos = gameRoom === 'outdoor' ? OUTDOOR_P2_START_POS : P2_START_POS;
+    const players: LibrarianState[] = [createLibrarian('p1', p1Char, p1Pos)];
     if (mode !== 'solo') {
-      players.push(createLibrarian('p2', p2Char, P2_START_POS));
+      players.push(createLibrarian('p2', p2Char, p2Pos));
     }
     const {dayPhase, clockLabel} = computeDayTime(0);
+    const shiftDuration = gameRoom === 'outdoor' ? 140 : cfg.shiftDuration;
 
     return {
       phase,
@@ -199,8 +264,8 @@ export class LibraryGameEngine {
       mode,
       difficulty,
       shift: 1,
-      timeRemaining: cfg.shiftDuration,
-      shiftDuration: cfg.shiftDuration,
+      timeRemaining: shiftDuration,
+      shiftDuration,
       dayProgress: 0,
       dayPhase,
       clockLabel,
@@ -217,6 +282,7 @@ export class LibraryGameEngine {
       customers: [],
       visitors: [],
       messPiles: [],
+      outdoor: gameRoom === 'outdoor' ? this.createOutdoorWorld() : undefined,
       feedbacks: [],
       particleBursts: [],
       stats: emptyStats(),
@@ -236,6 +302,13 @@ export class LibraryGameEngine {
       customers: this.state.customers.map((c) => ({...c})),
       visitors: this.state.visitors.map((v) => ({...v})),
       messPiles: this.state.messPiles.map((m) => ({...m})),
+      outdoor: this.state.outdoor
+        ? {
+            nodes: this.state.outdoor.nodes.map((n) => ({...n})),
+            wildlife: this.state.outdoor.wildlife.map((w) => ({...w})),
+            camp: {...this.state.outdoor.camp},
+          }
+        : undefined,
       feedbacks: [...this.state.feedbacks],
       particleBursts: [...this.state.particleBursts],
       stats: {...this.state.stats},
@@ -246,13 +319,15 @@ export class LibraryGameEngine {
   public setGameRoom(gameRoom: GameRoomId) {
     this.state.gameRoom = gameRoom;
     this.state.highScore = loadHighScore(gameRoom);
+    this.state.outdoor = gameRoom === 'outdoor' ? this.createOutdoorWorld() : undefined;
   }
 
   public setDifficulty(difficulty: Difficulty) {
     this.state.difficulty = difficulty;
     const cfg = DIFFICULTY_CONFIG[difficulty];
-    this.state.shiftDuration = cfg.shiftDuration;
-    this.state.timeRemaining = cfg.shiftDuration;
+    const dur = this.isOutdoor ? 140 : cfg.shiftDuration;
+    this.state.shiftDuration = dur;
+    this.state.timeRemaining = dur;
   }
 
   public startNewGame(options?: {
@@ -280,13 +355,16 @@ export class LibraryGameEngine {
     this.messSpawnTimer = 11.5;
 
     this.state.players[0].speechBubble =
-      room === 'rumah_masak'
-        ? 'Selamat pagi! Dapur & Drive-Thru dibuka.'
-        : 'Selamat pagi! Perpustakaan dibuka.';
-    this.state.players[0].speechTimer = 2.2;
-    this.spawnVisitor('READER');
+      room === 'outdoor'
+        ? 'Liburan alam terbuka! Ayo mancing & kemah!'
+        : room === 'rumah_masak'
+          ? 'Selamat pagi! Dapur & Drive-Thru dibuka.'
+          : 'Selamat pagi! Perpustakaan dibuka.';
+    this.state.players[0].speechTimer = 2.4;
+    if (room !== 'outdoor') {
+      this.spawnVisitor('READER');
+    }
     if (room === 'rumah_masak') {
-      // Spawn one early vehicle approaching Drive-Thru so players immediately see the lane
       this.spawnCustomer('drivethru');
     }
   }
@@ -294,9 +372,12 @@ export class LibraryGameEngine {
   public startNextShift() {
     const nextShift = this.state.shift + 1;
     const cfg = DIFFICULTY_CONFIG[this.state.difficulty];
-    const duration = cfg.shiftDuration + Math.min(25, (nextShift - 1) * 5);
+    const duration = this.isOutdoor
+      ? 140
+      : cfg.shiftDuration + Math.min(25, (nextShift - 1) * 5);
     const p1Char = this.state.players[0]?.characterId ?? 'rama';
     const p2Char = this.state.players[1]?.characterId ?? 'nona';
+    const prevCamp = this.state.outdoor?.camp;
 
     this.state.phase = 'PLAYING';
     this.state.shift = nextShift;
@@ -318,12 +399,20 @@ export class LibraryGameEngine {
     this.state.highlightedShelfId = null;
     this.nightAnnounced = false;
 
-    this.state.players = [createLibrarian('p1', p1Char, P1_START_POS)];
+    const p1Pos = this.isOutdoor ? OUTDOOR_P1_START_POS : P1_START_POS;
+    const p2Pos = this.isOutdoor ? OUTDOOR_P2_START_POS : P2_START_POS;
+    this.state.players = [createLibrarian('p1', p1Char, p1Pos)];
     if (this.state.mode !== 'solo') {
-      this.state.players.push(createLibrarian('p2', p2Char, P2_START_POS));
+      this.state.players.push(createLibrarian('p2', p2Char, p2Pos));
     }
-    this.state.players[0].speechBubble = `Shift ${nextShift} dimulai!`;
+    this.state.players[0].speechBubble = this.isOutdoor
+      ? `Hari Libur #${nextShift} dimulai!`
+      : `Shift ${nextShift} dimulai!`;
     this.state.players[0].speechTimer = 2.0;
+
+    if (this.isOutdoor) {
+      this.state.outdoor = this.createOutdoorWorld(prevCamp);
+    }
 
     this.manualMoveTargets = {p1: null, p2: null};
     this.analogMoveByPlayer = {p1: {vx: 0, vy: 0}, p2: {vx: 0, vy: 0}};
@@ -331,7 +420,9 @@ export class LibraryGameEngine {
     this.customerSpawnTimer = 3.2;
     this.visitorSpawnTimer = 2.4;
     this.messSpawnTimer = 10.0;
-    this.spawnVisitor('READER');
+    if (!this.isOutdoor) {
+      this.spawnVisitor('READER');
+    }
     if (this.isMasak) {
       this.spawnCustomer('drivethru');
     }
@@ -406,16 +497,30 @@ export class LibraryGameEngine {
     }
   }
 
+  private clampPlayerPos(x: number, y: number): {x: number; y: number} {
+    if (this.isOutdoor) {
+      let cx = clamp(x, 64, OUTDOOR_WIDTH - 64);
+      const cy = clamp(y, 85, OUTDOOR_HEIGHT - 64);
+      // Allow standing on wooden pier (x: 335..520, y: 742..808) while preventing walking into deep lake water
+      const onPier = cx >= 335 && cy >= 742 && cy <= 808;
+      if (!onPier && cx < 448 && cy > 515 && cy < 1065) {
+        cx = 448;
+      }
+      return {x: cx, y: cy};
+    }
+    const maxY = this.isMasak && x > 520 ? 485 : 558;
+    return {
+      x: clamp(x, 122, 878),
+      y: clamp(y, 120, maxY),
+    };
+  }
+
   public handleFloorClick(playerId: PlayerSlotId, x: number, y: number) {
     if (this.state.phase !== 'PLAYING') return;
     const lib = this.getPlayer(playerId);
     if (!lib) return;
     lib.activeTask = null;
-    const maxY = this.isMasak && x > 520 ? 485 : 558;
-    this.manualMoveTargets[lib.id] = {
-      x: clamp(x, 122, 878),
-      y: clamp(y, 120, maxY),
-    };
+    this.manualMoveTargets[lib.id] = this.clampPlayerPos(x, y);
   }
 
   public handleShelfClick(playerId: PlayerSlotId, shelfId: GenreId) {
@@ -525,8 +630,27 @@ export class LibraryGameEngine {
   public handleVisitorClick(playerId: PlayerSlotId, visitorId: string) {
     if (this.state.phase !== 'PLAYING') return;
     const lib = this.getPlayer(playerId);
+    if (!lib) return;
+    if (this.isOutdoor && this.state.outdoor) {
+      // Handle Outdoor wildlife hunting or node clicks via visitor/shelf/mess bridges
+      const wild = this.state.outdoor.wildlife.find((w) => w.id === visitorId && w.state === 'ROAMING');
+      if (wild) {
+        this.manualMoveTargets[lib.id] = null;
+        lib.activeTask = {
+          type: 'HUNT',
+          targetId: wild.id,
+          targetX: wild.x,
+          targetY: wild.y,
+          duration: 0.35,
+          elapsed: 0,
+          label: `Berburu ${wild.name}`,
+        };
+        return;
+      }
+    }
+
     const visitor = this.state.visitors.find((v) => v.id === visitorId);
-    if (!lib || !visitor) return;
+    if (!visitor) return;
 
     this.manualMoveTargets[lib.id] = null;
 
@@ -571,10 +695,115 @@ export class LibraryGameEngine {
     };
   }
 
+  public handleOutdoorNodeClick(playerId: PlayerSlotId, nodeId: string) {
+    if (this.state.phase !== 'PLAYING' || !this.isOutdoor || !this.state.outdoor) return;
+    const lib = this.getPlayer(playerId);
+    const node = this.state.outdoor.nodes.find((n) => n.id === nodeId);
+    if (!lib || !node) return;
+    this.manualMoveTargets[lib.id] = null;
+
+    if (node.cooldown > 0) {
+      this.setLibrarianSpeech(lib, 'Sedang tumbuh kembali...', 1.3);
+      return;
+    }
+
+    if (node.kind === 'fishing_spot') {
+      const dockFast = this.state.outdoor.camp.dockUpgraded;
+      lib.activeTask = {
+        type: 'FISH',
+        targetId: node.id,
+        targetX: node.interactX,
+        targetY: node.interactY,
+        duration: dockFast ? 0.52 : 0.8,
+        elapsed: 0,
+        label: 'Memancing di Danau',
+      };
+    } else if (
+      node.kind === 'forage_wood' ||
+      node.kind === 'forage_stone' ||
+      node.kind === 'forage_herb'
+    ) {
+      lib.activeTask = {
+        type: 'FORAGE',
+        targetId: node.id,
+        targetX: node.interactX,
+        targetY: node.interactY,
+        duration: 0.42,
+        elapsed: 0,
+        label: `Mengambil ${node.label}`,
+      };
+    } else if (node.kind === 'campfire') {
+      lib.activeTask = {
+        type: 'COOK_CAMPFIRE',
+        targetId: node.id,
+        targetX: node.interactX,
+        targetY: node.interactY,
+        duration: 0.65,
+        elapsed: 0,
+        label: 'Memasak di Api Unggun',
+      };
+    } else if (node.kind === 'bushcraft_bench') {
+      lib.activeTask = {
+        type: 'BUSHCRAFT',
+        targetId: node.id,
+        targetX: node.interactX,
+        targetY: node.interactY,
+        duration: 0.65,
+        elapsed: 0,
+        label: 'Merakit Bushcraft',
+      };
+    } else if (node.kind === 'picnic_table') {
+      lib.activeTask = {
+        type: 'SHARE_MEAL',
+        targetId: node.id,
+        targetX: node.interactX,
+        targetY: node.interactY,
+        duration: 0.35,
+        elapsed: 0,
+        label: 'Menyajikan di Meja Piknik',
+      };
+    }
+  }
+
   public triggerNearestInteraction(playerId: PlayerSlotId) {
     if (this.state.phase !== 'PLAYING') return;
     const lib = this.getPlayer(playerId);
     if (!lib) return;
+
+    if (this.isOutdoor && this.state.outdoor) {
+      const nearWild = this.state.outdoor.wildlife
+        .filter((w) => w.state === 'ROAMING' && dist(lib.x, lib.y, w.x, w.y) < 155)
+        .sort((a, b) => dist(lib.x, lib.y, a.x, a.y) - dist(lib.x, lib.y, b.x, b.y))[0];
+
+      const nearNode = this.state.outdoor.nodes
+        .filter((n) => n.cooldown <= 0 && dist(lib.x, lib.y, n.interactX, n.interactY) < 155)
+        .sort(
+          (a, b) =>
+            dist(lib.x, lib.y, a.interactX, a.interactY) -
+            dist(lib.x, lib.y, b.interactX, b.interactY),
+        )[0];
+
+      if (nearNode && nearWild) {
+        if (
+          dist(lib.x, lib.y, nearNode.interactX, nearNode.interactY) <=
+          dist(lib.x, lib.y, nearWild.x, nearWild.y)
+        ) {
+          this.handleOutdoorNodeClick(lib.id, nearNode.id);
+        } else {
+          this.handleVisitorClick(lib.id, nearWild.id);
+        }
+        return;
+      }
+      if (nearNode) {
+        this.handleOutdoorNodeClick(lib.id, nearNode.id);
+        return;
+      }
+      if (nearWild) {
+        this.handleVisitorClick(lib.id, nearWild.id);
+        return;
+      }
+      return;
+    }
 
     if (!this.isMasak) {
       const escapingThief = this.state.visitors.find(
@@ -646,15 +875,19 @@ export class LibraryGameEngine {
     if (dayPhase === 'MALAM' && !this.nightAnnounced) {
       this.nightAnnounced = true;
       this.addFeedback(
-        BOARD_WIDTH / 2,
-        140,
-        this.isMasak
-          ? 'Malam Tiba! Jam Ramai Makan Malam & Drive-Thru!'
-          : 'Malam Tiba! Waspada Pencuri Koleksi!',
+        this.isOutdoor ? 900 : BOARD_WIDTH / 2,
+        this.isOutdoor ? 420 : 140,
+        this.isOutdoor
+          ? 'Malam Berbintang! Hangatkan Diri di Api Unggun!'
+          : this.isMasak
+            ? 'Malam Tiba! Jam Ramai Makan Malam & Drive-Thru!'
+            : 'Malam Tiba! Waspada Pencuri Koleksi!',
         'warning',
       );
-      this.addParticleBurst(this.entrancePos.x, this.entrancePos.y - 20, 'alert');
-      this.visitorSpawnTimer = Math.min(this.visitorSpawnTimer, 1.5);
+      if (!this.isOutdoor) {
+        this.addParticleBurst(this.entrancePos.x, this.entrancePos.y - 20, 'alert');
+        this.visitorSpawnTimer = Math.min(this.visitorSpawnTimer, 1.5);
+      }
     }
 
     if (this.state.timeRemaining <= 0) {
@@ -667,6 +900,17 @@ export class LibraryGameEngine {
       if (this.state.comboTimer <= 0) {
         this.state.combo = 1;
       }
+    }
+
+    if (this.isOutdoor) {
+      this.updateOutdoorWorld(dt);
+      for (const lib of this.state.players) {
+        this.updateLibrarian(lib, dt);
+      }
+      const now = Date.now();
+      this.state.feedbacks = this.state.feedbacks.filter((f) => now - f.createdAt < 1150);
+      this.state.particleBursts = this.state.particleBursts.filter((p) => now - p.createdAt < 900);
+      return;
     }
 
     // Gradual pacing ramp: starts calm (0.55x) and builds steadily up to ~1.12x
@@ -697,7 +941,7 @@ export class LibraryGameEngine {
 
     this.visitorSpawnTimer -= dt * spawnPace;
     if (this.visitorSpawnTimer <= 0) {
-      // Thieves ONLY exist in Rumah Buku at Night (MALAM)! Never in Rumah Masak.
+      // Thieves ONLY exist in Rumah Buku at Night (MALAM)! Never in Rumah Masak or Outdoor.
       const isThief =
         !this.isMasak &&
         this.state.dayPhase === 'MALAM' &&
@@ -794,11 +1038,13 @@ export class LibraryGameEngine {
       lib.activeTask = null;
       this.manualMoveTargets[lib.id] = null;
       const mag = Math.max(1, Math.hypot(kx, ky));
-      const speed = 335;
-      const nextX = clamp(lib.x + (kx / mag) * speed * dt, 118, 882);
-      const maxY = this.isMasak && nextX > 520 ? 485 : 570;
-      lib.x = nextX;
-      lib.y = clamp(lib.y + (ky / mag) * speed * dt, 115, maxY);
+      const speed = this.isOutdoor ? 360 : 335;
+      const clamped = this.clampPlayerPos(
+        lib.x + (kx / mag) * speed * dt,
+        lib.y + (ky / mag) * speed * dt,
+      );
+      lib.x = clamped.x;
+      lib.y = clamped.y;
       if (kx < -0.08) lib.facing = 'left';
       if (kx > 0.08) lib.facing = 'right';
       lib.isMoving = true;
@@ -807,6 +1053,17 @@ export class LibraryGameEngine {
     }
 
     if (lib.activeTask) {
+      if (lib.activeTask.type === 'HUNT' && this.state.outdoor) {
+        const wild = this.state.outdoor.wildlife.find((w) => w.id === lib.activeTask?.targetId);
+        if (!wild || wild.state !== 'ROAMING') {
+          lib.activeTask = null;
+          lib.isMoving = false;
+          return;
+        }
+        lib.activeTask.targetX = wild.x;
+        lib.activeTask.targetY = wild.y;
+      }
+
       if (lib.activeTask.type === 'CATCH_THIEF' || lib.activeTask.type === 'SCOLD_READER') {
         const targetV = this.state.visitors.find((v) => v.id === lib.activeTask?.targetId);
         if (!targetV || targetV.state === 'LEAVING' || targetV.state === 'CAUGHT') {
@@ -820,14 +1077,17 @@ export class LibraryGameEngine {
       }
 
       const d = dist(lib.x, lib.y, lib.activeTask.targetX, lib.activeTask.targetY);
-      const reachThreshold = lib.activeTask.type === 'CATCH_THIEF' ? 40 : 25;
+      const reachThreshold =
+        lib.activeTask.type === 'CATCH_THIEF' || lib.activeTask.type === 'HUNT' ? 42 : 28;
 
       if (d > reachThreshold) {
-        const speed = lib.activeTask.type === 'CATCH_THIEF' ? 395 : 335;
+        const speed =
+          lib.activeTask.type === 'CATCH_THIEF' || lib.activeTask.type === 'HUNT' ? 395 : 345;
         const dx = lib.activeTask.targetX - lib.x;
         const dy = lib.activeTask.targetY - lib.y;
-        lib.x += (dx / d) * speed * dt;
-        lib.y += (dy / d) * speed * dt;
+        const next = this.clampPlayerPos(lib.x + (dx / d) * speed * dt, lib.y + (dy / d) * speed * dt);
+        lib.x = next.x;
+        lib.y = next.y;
         if (dx < -2) lib.facing = 'left';
         if (dx > 2) lib.facing = 'right';
         lib.isMoving = true;
@@ -846,11 +1106,12 @@ export class LibraryGameEngine {
     if (target) {
       const d = dist(lib.x, lib.y, target.x, target.y);
       if (d > 8) {
-        const speed = 335;
+        const speed = this.isOutdoor ? 360 : 335;
         const dx = target.x - lib.x;
         const dy = target.y - lib.y;
-        lib.x += (dx / d) * speed * dt;
-        lib.y += (dy / d) * speed * dt;
+        const next = this.clampPlayerPos(lib.x + (dx / d) * speed * dt, lib.y + (dy / d) * speed * dt);
+        lib.x = next.x;
+        lib.y = next.y;
         if (dx < -2) lib.facing = 'left';
         if (dx > 2) lib.facing = 'right';
         lib.isMoving = true;
@@ -1045,6 +1306,244 @@ export class LibraryGameEngine {
           1.2,
         );
         break;
+      }
+
+      case 'FISH': {
+        if (!this.state.outdoor) break;
+        if (lib.carriedBooks.length >= 4) {
+          this.setLibrarianSpeech(lib, 'Tas penuh (maks 4)!', 1.7);
+          this.addFeedback(lib.x, lib.y - 36, 'Tas Alam Penuh!', 'warning');
+          break;
+        }
+        const caught = randomItem(OUTDOOR_FISH_ITEMS);
+        lib.carriedBooks.push(caught);
+        this.state.outdoor.camp.fishCaught += 1;
+        this.bumpCombo();
+        const pts = Math.round(caught.price * this.comboBonusMultiplier());
+        this.addScore(pts);
+        this.advanceOutdoorQuest('fish');
+        this.setLibrarianSpeech(lib, `Dapat ${caught.title}!`, 1.8);
+        this.addFeedback(lib.x, lib.y - 38, `+${pts} ${caught.title}`, 'positive');
+        this.addParticleBurst(lib.x - 24, lib.y, 'pickup');
+        break;
+      }
+
+      case 'HUNT': {
+        if (!this.state.outdoor) break;
+        const wild = this.state.outdoor.wildlife.find((w) => w.id === task.targetId);
+        if (!wild || wild.state !== 'ROAMING') break;
+        if (lib.carriedBooks.length >= 4) {
+          this.setLibrarianSpeech(lib, 'Tas penuh (maks 4)!', 1.7);
+          this.addFeedback(lib.x, lib.y - 36, 'Tas Alam Penuh!', 'warning');
+          break;
+        }
+        wild.state = 'HUNTED';
+        wild.timer = 7.5;
+        const meat =
+          wild.species === 'deer'
+            ? OUTDOOR_MEAT_ITEMS[0]
+            : wild.species === 'rabbit'
+              ? OUTDOOR_MEAT_ITEMS[1]
+              : OUTDOOR_MEAT_ITEMS[2];
+        lib.carriedBooks.push(meat);
+        this.state.outdoor.camp.gameHunted += 1;
+        this.bumpCombo();
+        const pts = Math.round(meat.price * this.comboBonusMultiplier());
+        this.addScore(pts);
+        this.advanceOutdoorQuest('hunt');
+        this.setLibrarianSpeech(lib, `Berhasil! ${meat.title}`, 1.8);
+        this.addFeedback(wild.x, wild.y - 36, `+${pts} ${meat.title}`, 'positive');
+        this.addParticleBurst(wild.x, wild.y, 'catch');
+        break;
+      }
+
+      case 'FORAGE': {
+        if (!this.state.outdoor) break;
+        const node = this.state.outdoor.nodes.find((n) => n.id === task.targetId);
+        if (!node || node.cooldown > 0) break;
+        if (lib.carriedBooks.length >= 4) {
+          this.setLibrarianSpeech(lib, 'Tas penuh (maks 4)!', 1.7);
+          this.addFeedback(lib.x, lib.y - 36, 'Tas Alam Penuh!', 'warning');
+          break;
+        }
+        node.cooldown = node.maxCooldown;
+        const item =
+          node.kind === 'forage_wood'
+            ? OUTDOOR_FORAGE_ITEMS.wood
+            : node.kind === 'forage_stone'
+              ? OUTDOOR_FORAGE_ITEMS.stone
+              : OUTDOOR_FORAGE_ITEMS.herb;
+        lib.carriedBooks.push(item);
+        const pts = 80;
+        this.addScore(pts);
+        this.setLibrarianSpeech(lib, `Ambil ${item.title}`, 1.5);
+        this.addFeedback(node.x, node.y - 32, `+${pts} ${item.title}`, 'neutral');
+        this.addParticleBurst(node.x, node.y, 'pickup');
+        break;
+      }
+
+      case 'COOK_CAMPFIRE': {
+        if (!this.state.outdoor) break;
+        const rawIdx = lib.carriedBooks.findIndex(
+          (b) => b.genre === 'danau' || b.genre === 'hutan' || b.genre === 'semak',
+        );
+        let cooked = OUTDOOR_COOKED_ITEMS[3];
+        if (rawIdx >= 0) {
+          const [raw] = lib.carriedBooks.splice(rawIdx, 1);
+          cooked =
+            raw.genre === 'danau'
+              ? OUTDOOR_COOKED_ITEMS[0]
+              : raw.genre === 'hutan'
+                ? OUTDOOR_COOKED_ITEMS[1]
+                : OUTDOOR_COOKED_ITEMS[2];
+        } else if (lib.carriedBooks.length >= 4) {
+          this.setLibrarianSpeech(lib, 'Tas penuh! Sajikan di Meja Piknik.', 1.7);
+          break;
+        }
+        lib.carriedBooks.push(cooked);
+        this.state.outdoor.camp.mealsCooked += 1;
+        this.bumpCombo();
+        const fireMult = this.state.outdoor.camp.campfireLevel >= 2 ? 1.25 : 1;
+        const pts = Math.round(cooked.price * fireMult * this.comboBonusMultiplier());
+        this.addScore(pts);
+        this.advanceOutdoorQuest('cook');
+        this.setLibrarianSpeech(lib, `Matang: ${cooked.title}!`, 1.8);
+        this.addFeedback(lib.x, lib.y - 36, `+${pts} ${cooked.title}`, 'positive');
+        this.addParticleBurst(890, 525, 'sale');
+        break;
+      }
+
+      case 'BUSHCRAFT': {
+        if (!this.state.outdoor) break;
+        const matIdx = lib.carriedBooks.findIndex((b) => b.genre === 'semak');
+        if (matIdx >= 0) {
+          lib.carriedBooks.splice(matIdx, 1);
+        }
+        const camp = this.state.outdoor.camp;
+        let craftLabel = 'Peralatan Kemah';
+        if (!camp.tentBuilt) {
+          camp.tentBuilt = true;
+          craftLabel = 'Tenda Kanvas Liburan';
+        } else if (camp.campfireLevel < 2) {
+          camp.campfireLevel = 2;
+          craftLabel = 'Perapian Batu Lv.2';
+        } else if (!camp.dockUpgraded) {
+          camp.dockUpgraded = true;
+          craftLabel = 'Dermaga Bambu';
+        } else if (!camp.lanternsLit) {
+          camp.lanternsLit = true;
+          craftLabel = 'Lentera Kamp Malam';
+        } else if (lib.carriedBooks.length < 4) {
+          const item = randomItem(OUTDOOR_CRAFT_ITEMS);
+          lib.carriedBooks.push(item);
+          craftLabel = item.title;
+        }
+        camp.craftsDone += 1;
+        this.bumpCombo();
+        const pts = Math.round((matIdx >= 0 ? 200 : 120) * this.comboBonusMultiplier());
+        this.addScore(pts);
+        this.advanceOutdoorQuest('craft');
+        this.setLibrarianSpeech(lib, `Selesai: ${craftLabel}!`, 2.0);
+        this.addFeedback(1055, 465, `+${pts} Craft: ${craftLabel}!`, 'positive');
+        this.addParticleBurst(1055, 495, 'tidy');
+        break;
+      }
+
+      case 'SHARE_MEAL': {
+        if (!this.state.outdoor) break;
+        const mealIdx = lib.carriedBooks.findIndex((b) => b.genre === 'api_unggun');
+        if (mealIdx >= 0) {
+          const [meal] = lib.carriedBooks.splice(mealIdx, 1);
+          this.bumpCombo();
+          const pts = Math.round((meal.price + 40) * this.comboBonusMultiplier());
+          this.addScore(pts);
+          this.state.stats.booksSold += 1;
+          this.state.totalStats.booksSold += 1;
+          this.advanceOutdoorQuest('picnic');
+          this.setLibrarianSpeech(lib, `Nikmat! ${meal.title}`, 1.9);
+          this.addFeedback(745, 620, `+${pts} Pesta Piknik!`, 'positive');
+          this.addParticleBurst(745, 655, 'sale');
+        } else {
+          this.setLibrarianSpeech(lib, 'Masak di Api Unggun dulu ya!', 1.8);
+          this.addFeedback(745, 620, 'Bawa Masakan ke Meja Piknik', 'neutral');
+        }
+        break;
+      }
+    }
+  }
+
+  private advanceOutdoorQuest(kind: OutdoorCampState['activeQuestKind']) {
+    const camp = this.state.outdoor?.camp;
+    if (!camp || camp.activeQuestKind !== kind) return;
+    camp.activeQuestProgress += 1;
+    if (camp.activeQuestProgress < camp.activeQuestTarget) return;
+
+    this.addScore(250);
+    this.addFeedback(890, 480, '+250 Target Liburan Tercapai!', 'positive');
+    const rotation: Array<{
+      kind: OutdoorCampState['activeQuestKind'];
+      label: string;
+      target: number;
+    }> = [
+      {kind: 'fish', label: 'Pancing 2 Ikan di Danau', target: 2},
+      {kind: 'hunt', label: 'Berburu 1 Hewan di Hutan', target: 1},
+      {kind: 'craft', label: 'Rakit 1 Karya Bushcraft', target: 1},
+      {kind: 'cook', label: 'Masak 1 Hidangan Api Unggun', target: 1},
+      {kind: 'picnic', label: 'Sajikan 1 Hidangan di Piknik', target: 1},
+    ];
+    const idx = rotation.findIndex((q) => q.kind === kind);
+    const next = rotation[(idx + 1) % rotation.length];
+    camp.activeQuestKind = next.kind;
+    camp.activeQuestLabel = next.label;
+    camp.activeQuestTarget = next.target;
+    camp.activeQuestProgress = 0;
+  }
+
+  private updateOutdoorWorld(dt: number) {
+    const world = this.state.outdoor;
+    if (!world) return;
+
+    for (const node of world.nodes) {
+      if (node.cooldown > 0) {
+        node.cooldown = Math.max(0, node.cooldown - dt);
+      }
+    }
+
+    for (const w of world.wildlife) {
+      if (w.state === 'HUNTED') {
+        w.timer -= dt;
+        if (w.timer <= 0) {
+          w.state = 'ROAMING';
+          w.x = 1140 + Math.random() * 520;
+          w.y = 190 + Math.random() * 760;
+          w.targetX = w.x;
+          w.targetY = w.y;
+          w.timer = 1.5;
+        }
+        continue;
+      }
+
+      const d = dist(w.x, w.y, w.targetX, w.targetY);
+      if (d > 8) {
+        const spd = w.species === 'deer' ? 68 : 54;
+        const dx = w.targetX - w.x;
+        const dy = w.targetY - w.y;
+        w.x += (dx / d) * spd * dt;
+        w.y += (dy / d) * spd * dt;
+        if (dx < -1) w.facing = 'left';
+        if (dx > 1) w.facing = 'right';
+      } else {
+        w.timer -= dt;
+        if (w.timer <= 0) {
+          w.timer = 2.0 + Math.random() * 2.5;
+          if (w.species === 'duck') {
+            w.targetX = clamp(590 + Math.random() * 250, 560, 860);
+            w.targetY = clamp(320 + Math.random() * 250, 260, 580);
+          } else {
+            w.targetX = clamp(w.x + (Math.random() * 340 - 170), 1020, 1660);
+            w.targetY = clamp(w.y + (Math.random() * 280 - 140), 160, 960);
+          }
+        }
       }
     }
   }
@@ -1363,7 +1862,11 @@ export class LibraryGameEngine {
     const shiftBonus =
       this.state.reputation * 60 + Math.round(this.state.quietness + this.state.orderliness);
     this.addScore(shiftBonus);
-    this.addParticleBurst(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, 'sale');
+    this.addParticleBurst(
+      this.isOutdoor ? OUTDOOR_WIDTH / 2 : BOARD_WIDTH / 2,
+      this.isOutdoor ? OUTDOOR_HEIGHT / 2 : BOARD_HEIGHT / 2,
+      'sale',
+    );
   }
 
   private addScore(points: number) {
@@ -1394,10 +1897,12 @@ export class LibraryGameEngine {
     text: string,
     tone: FloatingFeedback['tone'],
   ) {
+    const maxW = this.isOutdoor ? OUTDOOR_WIDTH : BOARD_WIDTH;
+    const maxH = this.isOutdoor ? OUTDOOR_HEIGHT : BOARD_HEIGHT;
     this.state.feedbacks.push({
       id: this.nextId('fb'),
-      x: clamp(x, 85, BOARD_WIDTH - 85),
-      y: clamp(y, 40, BOARD_HEIGHT - 40),
+      x: clamp(x, 85, maxW - 85),
+      y: clamp(y, 40, maxH - 40),
       text,
       tone,
       createdAt: Date.now(),

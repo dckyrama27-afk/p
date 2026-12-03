@@ -4,12 +4,16 @@ import type {
   Difficulty,
   GameRoomId,
   GenreId,
+  OutdoorNode,
   ReadingSeat,
   ShelfDef,
 } from './types.ts';
 
 export const BOARD_WIDTH = 1000;
 export const BOARD_HEIGHT = 620;
+
+export const OUTDOOR_WIDTH = 1800;
+export const OUTDOOR_HEIGHT = 1120;
 
 export const ENTRANCE_POS = {x: 560, y: 586};
 export const MASAK_ENTRANCE_POS = {x: 435, y: 586};
@@ -20,6 +24,8 @@ export const DRIVETHRU_INTERACT_POS = {x: 685, y: 466};
 
 export const P1_START_POS = {x: 245, y: 448};
 export const P2_START_POS = {x: 325, y: 448};
+export const OUTDOOR_P1_START_POS = {x: 840, y: 590};
+export const OUTDOOR_P2_START_POS = {x: 920, y: 590};
 
 export const CUSTOMER_QUEUE_SLOTS = [
   {x: 145, y: 486},
@@ -78,6 +84,18 @@ export const ROOM_PROFILES: Record<
     accentColor: '#9a3412',
     showcaseImage: '/src/assets/images/rumah_masak_showcase_1796311713839.jpg',
     showcaseSubtitle: 'Dapur interaktif 2.5D dengan antrean kasir & jendela Drive-Thru.',
+  },
+  outdoor: {
+    id: 'outdoor',
+    roomNumber: 'Ruang 03',
+    name: 'Outdoor',
+    subtitle: 'Open World Liburan',
+    headline: 'Liburan Alam Terbuka: Memancing, Berburu, Memasak & Bushcraft.',
+    description:
+      'Jelajahi danau pancing, hutan perburuan, api unggun, dan meja bushcraft dengan bebas bersama Rama & Nona setelah lelah bekerja.',
+    accentColor: '#2d5a27',
+    showcaseImage: '/src/assets/images/outdoor_holiday_showcase_1796313077198.jpg',
+    showcaseSubtitle: 'Peta open world luas bernuansa liburan dari pagi cerah hingga api unggun malam.',
   },
 };
 
@@ -287,7 +305,98 @@ export const KITCHEN_STATIONS: ShelfDef[] = [
   },
 ];
 
-export const SHELF_MAP: Record<GenreId, ShelfDef> = [...SHELVES, ...KITCHEN_STATIONS].reduce(
+export const OUTDOOR_STATIONS: ShelfDef[] = [
+  {
+    id: 'danau',
+    label: 'Danau Pancing',
+    shortLabel: 'Ikan',
+    color: '#0284c7',
+    accentBg: '#e0f2fe',
+    x: 240,
+    y: 740,
+    w: 180,
+    h: 50,
+    interactX: 430,
+    interactY: 765,
+    orientation: 'horizontal',
+  },
+  {
+    id: 'hutan',
+    label: 'Hutan Buruan',
+    shortLabel: 'Buruan',
+    color: '#b45309',
+    accentBg: '#fef3c7',
+    x: 1320,
+    y: 340,
+    w: 160,
+    h: 50,
+    interactX: 1320,
+    interactY: 420,
+    orientation: 'horizontal',
+  },
+  {
+    id: 'semak',
+    label: 'Bahan Alam',
+    shortLabel: 'Alam',
+    color: '#15803d',
+    accentBg: '#dcfce7',
+    x: 720,
+    y: 320,
+    w: 140,
+    h: 50,
+    interactX: 780,
+    interactY: 380,
+    orientation: 'horizontal',
+  },
+  {
+    id: 'api_unggun',
+    label: 'Api Unggun',
+    shortLabel: 'Masak',
+    color: '#dc2626',
+    accentBg: '#fee2e2',
+    x: 850,
+    y: 500,
+    w: 90,
+    h: 90,
+    interactX: 895,
+    interactY: 575,
+    orientation: 'horizontal',
+  },
+  {
+    id: 'bushcraft',
+    label: 'Meja Bushcraft',
+    shortLabel: 'Craft',
+    color: '#78350f',
+    accentBg: '#ffedd5',
+    x: 1020,
+    y: 470,
+    w: 110,
+    h: 60,
+    interactX: 1055,
+    interactY: 548,
+    orientation: 'horizontal',
+  },
+  {
+    id: 'kemah',
+    label: 'Meja Piknik',
+    shortLabel: 'Piknik',
+    color: '#0f766e',
+    accentBg: '#ccfbf1',
+    x: 720,
+    y: 620,
+    w: 110,
+    h: 60,
+    interactX: 775,
+    interactY: 700,
+    orientation: 'horizontal',
+  },
+];
+
+export const SHELF_MAP: Record<GenreId, ShelfDef> = [
+  ...SHELVES,
+  ...KITCHEN_STATIONS,
+  ...OUTDOOR_STATIONS,
+].reduce(
   (acc, shelf) => {
     acc[shelf.id] = shelf;
     return acc;
@@ -296,8 +405,195 @@ export const SHELF_MAP: Record<GenreId, ShelfDef> = [...SHELVES, ...KITCHEN_STAT
 );
 
 export function getStationsForRoom(room: GameRoomId): ShelfDef[] {
-  return room === 'rumah_masak' ? KITCHEN_STATIONS : SHELVES;
+  if (room === 'rumah_masak') return KITCHEN_STATIONS;
+  if (room === 'outdoor') return OUTDOOR_STATIONS;
+  return SHELVES;
 }
+
+export const OUTDOOR_FISH_ITEMS: BookCatalogItem[] = [
+  {id: 'o-fish-1', title: 'Ikan Nila Segar', genre: 'danau', price: 120},
+  {id: 'o-fish-2', title: 'Salmon Sungai', genre: 'danau', price: 155},
+  {id: 'o-fish-3', title: 'Udang Danau', genre: 'danau', price: 110},
+];
+
+export const OUTDOOR_MEAT_ITEMS: BookCatalogItem[] = [
+  {id: 'o-meat-1', title: 'Daging Rusa', genre: 'hutan', price: 165},
+  {id: 'o-meat-2', title: 'Kelinci Hutan', genre: 'hutan', price: 135},
+  {id: 'o-meat-3', title: 'Bebek Liar', genre: 'hutan', price: 125},
+];
+
+export const OUTDOOR_FORAGE_ITEMS: Record<'wood' | 'stone' | 'herb', BookCatalogItem> = {
+  wood: {id: 'o-wood-1', title: 'Kayu Bakar', genre: 'semak', price: 80},
+  stone: {id: 'o-stone-1', title: 'Batu Api', genre: 'semak', price: 85},
+  herb: {id: 'o-herb-1', title: 'Herba Hutan', genre: 'semak', price: 95},
+};
+
+export const OUTDOOR_COOKED_ITEMS: BookCatalogItem[] = [
+  {id: 'o-meal-fish', title: 'Ikan Bakar Kamp', genre: 'api_unggun', price: 190},
+  {id: 'o-meal-meat', title: 'Sate Rimba Hangat', genre: 'api_unggun', price: 210},
+  {id: 'o-meal-tea', title: 'Teh Herbal Hutan', genre: 'api_unggun', price: 140},
+  {id: 'o-meal-corn', title: 'Jagung Bakar Kamp', genre: 'api_unggun', price: 115},
+];
+
+export const OUTDOOR_CRAFT_ITEMS: BookCatalogItem[] = [
+  {id: 'o-craft-1', title: 'Joran Bambu', genre: 'bushcraft', price: 180},
+  {id: 'o-craft-2', title: 'Obor Ranting', genre: 'bushcraft', price: 160},
+];
+
+export function createInitialOutdoorNodes(): OutdoorNode[] {
+  return [
+    {
+      id: 'node-pier-main',
+      kind: 'fishing_spot',
+      label: 'Dermaga Pancing',
+      x: 415,
+      y: 775,
+      interactX: 438,
+      interactY: 775,
+      cooldown: 0,
+      maxCooldown: 0,
+    },
+    {
+      id: 'node-lake-north',
+      kind: 'fishing_spot',
+      label: 'Tepi Danau Utara',
+      x: 470,
+      y: 550,
+      interactX: 505,
+      interactY: 550,
+      cooldown: 0,
+      maxCooldown: 0,
+    },
+    {
+      id: 'node-lake-south',
+      kind: 'fishing_spot',
+      label: 'Teluk Alang',
+      x: 485,
+      y: 965,
+      interactX: 520,
+      interactY: 965,
+      cooldown: 0,
+      maxCooldown: 0,
+    },
+    {
+      id: 'node-campfire',
+      kind: 'campfire',
+      label: 'Api Unggun & Panci',
+      x: 890,
+      y: 525,
+      interactX: 890,
+      interactY: 575,
+      cooldown: 0,
+      maxCooldown: 0,
+    },
+    {
+      id: 'node-bushcraft',
+      kind: 'bushcraft_bench',
+      label: 'Meja Bushcraft',
+      x: 1055,
+      y: 495,
+      interactX: 1055,
+      interactY: 548,
+      cooldown: 0,
+      maxCooldown: 0,
+    },
+    {
+      id: 'node-picnic',
+      kind: 'picnic_table',
+      label: 'Meja Piknik Kamp',
+      x: 745,
+      y: 655,
+      interactX: 745,
+      interactY: 710,
+      cooldown: 0,
+      maxCooldown: 0,
+    },
+    {
+      id: 'node-wood-1',
+      kind: 'forage_wood',
+      label: 'Tumpukan Kayu',
+      x: 730,
+      y: 255,
+      interactX: 730,
+      interactY: 292,
+      cooldown: 0,
+      maxCooldown: 9,
+    },
+    {
+      id: 'node-wood-2',
+      kind: 'forage_wood',
+      label: 'Ranting Pinus',
+      x: 1185,
+      y: 785,
+      interactX: 1185,
+      interactY: 822,
+      cooldown: 0,
+      maxCooldown: 9,
+    },
+    {
+      id: 'node-stone-1',
+      kind: 'forage_stone',
+      label: 'Batu Sungai',
+      x: 615,
+      y: 865,
+      interactX: 615,
+      interactY: 902,
+      cooldown: 0,
+      maxCooldown: 10,
+    },
+    {
+      id: 'node-stone-2',
+      kind: 'forage_stone',
+      label: 'Batu Tebing',
+      x: 1265,
+      y: 235,
+      interactX: 1265,
+      interactY: 272,
+      cooldown: 0,
+      maxCooldown: 10,
+    },
+    {
+      id: 'node-herb-1',
+      kind: 'forage_herb',
+      label: 'Semak Herba',
+      x: 965,
+      y: 295,
+      interactX: 965,
+      interactY: 332,
+      cooldown: 0,
+      maxCooldown: 9,
+    },
+    {
+      id: 'node-herb-2',
+      kind: 'forage_herb',
+      label: 'Bunga & Jamur',
+      x: 940,
+      y: 855,
+      interactX: 940,
+      interactY: 892,
+      cooldown: 0,
+      maxCooldown: 9,
+    },
+  ];
+}
+
+export const OUTDOOR_TREES: Array<{x: number; y: number; scale: number; kind: 'pine' | 'oak'}> = [
+  {x: 130, y: 150, scale: 1.15, kind: 'pine'},
+  {x: 290, y: 120, scale: 1.0, kind: 'pine'},
+  {x: 470, y: 185, scale: 1.1, kind: 'oak'},
+  {x: 640, y: 135, scale: 1.2, kind: 'pine'},
+  {x: 880, y: 120, scale: 1.05, kind: 'pine'},
+  {x: 1080, y: 155, scale: 1.15, kind: 'oak'},
+  {x: 1440, y: 130, scale: 1.25, kind: 'pine'},
+  {x: 1640, y: 195, scale: 1.1, kind: 'pine'},
+  {x: 1690, y: 420, scale: 1.2, kind: 'oak'},
+  {x: 1560, y: 635, scale: 1.1, kind: 'pine'},
+  {x: 1675, y: 840, scale: 1.25, kind: 'pine'},
+  {x: 1465, y: 985, scale: 1.15, kind: 'oak'},
+  {x: 1120, y: 1010, scale: 1.1, kind: 'pine'},
+  {x: 740, y: 1020, scale: 1.05, kind: 'oak'},
+  {x: 185, y: 390, scale: 1.1, kind: 'pine'},
+];
 
 export const BOOK_CATALOG: BookCatalogItem[] = [
   {id: 'b-sejarah-1', title: 'Sejarah Nusantara', genre: 'sejarah', price: 120},

@@ -384,9 +384,11 @@ export default function App() {
         senderSlot: 'system',
         senderName: 'Sistem',
         text:
-          selectedRoom === 'rumah_masak'
-            ? 'Shift Rumah Masak dimulai! Cek antrean Kasir & Drive-Thru.'
-            : 'Shift Rumah Buku dimulai! Gunakan Live Chat untuk catatan cepat.',
+          selectedRoom === 'outdoor'
+            ? 'Liburan Outdoor dimulai! Memancing, berburu, memasak, dan bushcrafting bebas bersama.'
+            : selectedRoom === 'rumah_masak'
+              ? 'Shift Rumah Masak dimulai! Cek antrean Kasir & Drive-Thru.'
+              : 'Shift Rumah Buku dimulai! Gunakan Live Chat untuk catatan cepat.',
         createdAt: Date.now(),
       },
     ]);
@@ -557,6 +559,12 @@ export default function App() {
       {kind: 'visitorClick', visitorId},
     );
 
+  const handleOutdoorNodeClick = (nodeId: string) =>
+    dispatchBoardAction(
+      () => localEngineRef.current?.handleOutdoorNodeClick('p1', nodeId),
+      {kind: 'outdoorNodeClick', nodeId},
+    );
+
   const handleDropBook = (playerId: PlayerSlotId, bookId: string) =>
     dispatchBoardAction(
       () => localEngineRef.current?.dropCarriedBook(playerId, bookId),
@@ -660,6 +668,7 @@ export default function App() {
               onCustomerClick={handleCustomerClick}
               onMessClick={handleMessClick}
               onVisitorClick={handleVisitorClick}
+              onOutdoorNodeClick={handleOutdoorNodeClick}
               onAnalogMove={handleAnalogMove}
               onInteractNearest={handleInteractNearest}
             />

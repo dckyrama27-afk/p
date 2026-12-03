@@ -4,6 +4,9 @@ import {
   ENTRANCE_POS,
   getStationsForRoom,
   MASAK_ENTRANCE_POS,
+  OUTDOOR_HEIGHT,
+  OUTDOOR_TREES,
+  OUTDOOR_WIDTH,
   READING_TABLES,
   SHELF_MAP,
 } from './constants.ts';
@@ -15,6 +18,9 @@ import type {
   GenreId,
   LibrarianState,
   MessPile,
+  OutdoorCampState,
+  OutdoorNode,
+  OutdoorWildlife,
   PlayerSlotId,
   ShelfDef,
   Visitor,
@@ -74,6 +80,7 @@ function drawDetailedCharacter(
     carryingBooks?: {color: string}[];
     stolenBook?: boolean;
     asChef?: boolean;
+    asExplorer?: boolean;
     dishes?: boolean;
   },
 ) {
@@ -90,89 +97,105 @@ function drawDetailedCharacter(
     carryingBooks = [],
     stolenBook = false,
     asChef = false,
+    asExplorer = false,
     dishes = false,
   } = opts;
 
   const stride = isMoving ? Math.sin(walkPhase) : 0;
-  const bob = isMoving ? Math.abs(Math.cos(walkPhase)) * -2.6 : Math.sin(walkPhase * 0.4) * 0.6;
+  const bob = isMoving ? Math.abs(Math.cos(walkPhase)) * -2.2 : Math.sin(walkPhase * 0.4) * 0.5;
 
   ctx.save();
   ctx.translate(x, y + bob);
   ctx.scale(facing === 'left' ? -scale : scale, scale);
 
-  // Outer white sticker rim + dark ink silhouette via layered drawing
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Legs
+  // Legs with soft fabric shading & sculpted boots/sneakers
   const leftLegY = 12 + stride * 3.5;
   const rightLegY = 12 - stride * 3.5;
   const pantColor =
     variant === 'rama'
-      ? '#334155'
+      ? asExplorer
+        ? '#3f4a3c'
+        : '#334155'
       : variant === 'nona'
         ? '#57534e'
         : variant === 'thief'
           ? '#1e293b'
           : '#334155';
 
-  // Shoes & legs
   for (const [lx, ly] of [
     [-4.5, leftLegY],
     [4.5, rightLegY],
   ]) {
-    ctx.fillStyle = '#1c120d';
-    drawRoundedRect(ctx, lx - 3.8, 3, 7.6, ly - 1, 3);
+    ctx.fillStyle = '#23140e';
+    drawRoundedRect(ctx, lx - 3.3, 3, 6.6, ly - 1.5, 3);
     ctx.fill();
-    ctx.fillStyle = pantColor;
-    drawRoundedRect(ctx, lx - 2.6, 3, 5.2, ly - 3, 2);
+    const legGrad = ctx.createLinearGradient(lx - 3, 3, lx + 3, 3);
+    legGrad.addColorStop(0, pantColor);
+    legGrad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = legGrad;
+    drawRoundedRect(ctx, lx - 2.5, 3, 5, ly - 3, 2.2);
     ctx.fill();
-    // Sneaker
-    ctx.fillStyle = '#0f172a';
-    drawRoundedRect(ctx, lx - 3.2, ly - 2, 7.2, 4.5, 2);
+    // Sculpted Shoe / Hiking Boot
+    ctx.fillStyle = asExplorer ? '#5c3317' : '#0f172a';
+    drawRoundedRect(ctx, lx - 3, ly - 2.2, 6.8, 4.3, 2);
     ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.fillRect(lx - 2, ly - 1.6, 3.6, 1);
   }
 
-  // Torso (3D shaded gradient)
+  // Torso (painterly 3D shaded silhouette with gentle rim highlight)
   const torsoGrad = ctx.createLinearGradient(-10, -8, 10, 8);
   if (variant === 'rama') {
-    torsoGrad.addColorStop(0, '#5c402c');
-    torsoGrad.addColorStop(1, '#3b281c');
+    if (asExplorer) {
+      torsoGrad.addColorStop(0, '#4d6b47');
+      torsoGrad.addColorStop(1, '#2b4028');
+    } else {
+      torsoGrad.addColorStop(0, '#6a4a34');
+      torsoGrad.addColorStop(1, '#3b281c');
+    }
   } else if (variant === 'nona') {
-    torsoGrad.addColorStop(0, '#ede2d5');
-    torsoGrad.addColorStop(1, '#cfc0ae');
+    torsoGrad.addColorStop(0, '#f3ebe0');
+    torsoGrad.addColorStop(0.6, '#e2d4c2');
+    torsoGrad.addColorStop(1, '#c4b19b');
   } else if (variant === 'thief') {
     torsoGrad.addColorStop(0, '#334155');
-    torsoGrad.addColorStop(1, '#1e293b');
+    torsoGrad.addColorStop(1, '#111827');
   } else {
     torsoGrad.addColorStop(0, shirtColor);
     torsoGrad.addColorStop(1, '#1e293b');
   }
 
-  ctx.fillStyle = '#ffffff';
-  drawRoundedRect(ctx, -11.5, -10.5, 23, 18.5, 6);
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
+  drawRoundedRect(ctx, -10.4, -9.6, 20.8, 17, 6);
   ctx.fill();
-  ctx.fillStyle = '#1c120d';
-  drawRoundedRect(ctx, -10, -9, 20, 16, 5);
+  ctx.fillStyle = '#23140e';
+  drawRoundedRect(ctx, -9.4, -8.7, 18.8, 15.2, 5);
   ctx.fill();
   ctx.fillStyle = torsoGrad;
-  drawRoundedRect(ctx, -8.5, -7.5, 17, 13, 4);
+  drawRoundedRect(ctx, -8.3, -7.6, 16.6, 13.2, 4.2);
   ctx.fill();
 
-  // Outfit details
+  // Outfit folds & accessories
   if (variant === 'rama') {
-    // Backpack straps
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(-6.5, -7.5, 2.8, 12.5);
-    ctx.fillRect(3.7, -7.5, 2.8, 12.5);
+    // Backpack straps & chest buckle
+    ctx.fillStyle = asExplorer ? '#78350f' : '#334155';
+    ctx.fillRect(-6.4, -7.5, 2.6, 12.6);
+    ctx.fillRect(3.8, -7.5, 2.6, 12.6);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(-3, -6, 6, 1.5);
   } else if (variant === 'nona') {
-    // Subtle floral tunic dots + shoulder strap
-    ctx.fillStyle = 'rgba(168,107,108,0.45)';
-    ctx.fillRect(-4, -3, 2, 2);
-    ctx.fillRect(3, 1, 2, 2);
-    ctx.fillRect(-2, 3, 2, 2);
+    // Subtle floral tunic pattern + scarf/bag strap
+    ctx.fillStyle = 'rgba(168,107,108,0.42)';
+    ctx.beginPath();
+    ctx.arc(-4, -2.5, 1.2, 0, Math.PI * 2);
+    ctx.arc(3.5, 1.2, 1.2, 0, Math.PI * 2);
+    ctx.arc(-1.8, 3.2, 1.1, 0, Math.PI * 2);
+    ctx.fill();
     ctx.strokeStyle = '#3f333a';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(-6, -7);
     ctx.lineTo(6, 5);
@@ -181,102 +204,133 @@ function drawDetailedCharacter(
 
   // Chef apron overlay in Rumah Masak
   if (asChef && (variant === 'rama' || variant === 'nona')) {
-    ctx.fillStyle = '#faf5ea';
-    drawRoundedRect(ctx, -6, -4, 12, 11, 2);
+    const apronGrad = ctx.createLinearGradient(-6, -4, 6, 7);
+    apronGrad.addColorStop(0, '#ffffff');
+    apronGrad.addColorStop(1, '#efe7d6');
+    ctx.fillStyle = apronGrad;
+    drawRoundedRect(ctx, -6, -4, 12, 11, 2.2);
     ctx.fill();
     ctx.strokeStyle = '#9a3412';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(-5.5, -3.5, 11, 10);
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(-5.4, -3.4, 10.8, 9.8);
   }
 
-  // Arms
+  // Explorer neckerchief / vest pockets in Outdoor
+  if (asExplorer && (variant === 'rama' || variant === 'nona')) {
+    ctx.fillStyle = variant === 'rama' ? '#d97706' : '#84a98c';
+    ctx.beginPath();
+    ctx.moveTo(-5.5, -7.5);
+    ctx.lineTo(0, -3);
+    ctx.lineTo(5.5, -7.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Arms with soft highlight
   const armSwing = stride * 3;
-  ctx.fillStyle = variant === 'nona' ? '#dfd3c5' : '#e5a77c';
-  ctx.strokeStyle = '#1c120d';
-  ctx.lineWidth = 1.6;
-  drawRoundedRect(ctx, -11.5, -6 - armSwing * 0.5, 4.2, 10, 2);
+  const armBase = variant === 'nona' ? '#e2d5c6' : '#eab086';
+  ctx.fillStyle = armBase;
+  ctx.strokeStyle = '#23140e';
+  ctx.lineWidth = 1.3;
+  drawRoundedRect(ctx, -11.2, -6 - armSwing * 0.5, 4, 9.8, 2);
   ctx.fill();
   ctx.stroke();
-  drawRoundedRect(ctx, 7.3, -6 + armSwing * 0.5, 4.2, 10, 2);
+  drawRoundedRect(ctx, 7.2, -6 + armSwing * 0.5, 4, 9.8, 2);
   ctx.fill();
   ctx.stroke();
 
-  // Head (3D shaded sphere)
-  const skinGrad = ctx.createRadialGradient(-2, -19, 2, 0, -17, 11);
-  skinGrad.addColorStop(0, '#f5c29b');
-  skinGrad.addColorStop(1, '#d69065');
+  // Head (smooth spherical skin shading + cheek blush)
+  const skinGrad = ctx.createRadialGradient(-2.4, -19.5, 1.8, 0, -17.5, 10.5);
+  skinGrad.addColorStop(0, '#fad1b0');
+  skinGrad.addColorStop(0.65, '#ebac80');
+  skinGrad.addColorStop(1, '#c98057');
 
-  // Sticker white halo behind head
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
   ctx.beginPath();
-  ctx.arc(0, -18, 11.8, 0, Math.PI * 2);
+  ctx.arc(0, -18, 10.8, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#1c120d';
+  ctx.fillStyle = '#23140e';
   ctx.beginPath();
-  ctx.arc(0, -18, 10.2, 0, Math.PI * 2);
+  ctx.arc(0, -18, 9.6, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = skinGrad;
   ctx.beginPath();
-  ctx.arc(0, -18, 8.7, 0, Math.PI * 2);
+  ctx.arc(0, -18, 8.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft warm cheek blush
+  ctx.fillStyle = 'rgba(232, 108, 98, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(-3.3, -15.5, 1.9, 1.1, 0, 0, Math.PI * 2);
+  ctx.ellipse(5.8, -15.5, 1.9, 1.1, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Hair / Hijab / Cap
   if (variant === 'rama') {
-    // Black hair sides + Maroon & White Cap
     ctx.fillStyle = '#18181b';
     ctx.beginPath();
     ctx.arc(0, -19.5, 8.8, Math.PI * 0.9, Math.PI * 2.1);
     ctx.fill();
 
-    const capGrad = ctx.createLinearGradient(0, -29, 0, -19);
-    capGrad.addColorStop(0, '#be123c');
+    const capGrad = ctx.createLinearGradient(-4, -29, 4, -19);
+    capGrad.addColorStop(0, '#d62849');
     capGrad.addColorStop(1, '#881337');
     ctx.fillStyle = capGrad;
     ctx.beginPath();
-    ctx.arc(0, -20.5, 9.6, Math.PI, Math.PI * 2);
+    ctx.arc(0, -20.5, 9.5, Math.PI, Math.PI * 2);
     ctx.fill();
-    // White front cap panel
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
-    ctx.arc(1.2, -21, 5.5, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.arc(1.2, -21, 5.4, Math.PI * 1.05, Math.PI * 1.95);
     ctx.fill();
-    // Cap brim
     ctx.fillStyle = '#881337';
-    ctx.strokeStyle = '#1c120d';
-    ctx.lineWidth = 1.4;
-    drawRoundedRect(ctx, -2, -22, 13, 3.6, 1.8);
+    ctx.strokeStyle = '#23140e';
+    ctx.lineWidth = 1.2;
+    drawRoundedRect(ctx, -2, -22, 12.8, 3.4, 1.7);
     ctx.fill();
     ctx.stroke();
   } else if (variant === 'nona') {
-    // Dusty-rose layered hijab
     const hijabGrad = ctx.createLinearGradient(-9, -28, 9, -8);
-    hijabGrad.addColorStop(0, '#c98b8c');
-    hijabGrad.addColorStop(1, '#965c5d');
+    hijabGrad.addColorStop(0, '#d49a9b');
+    hijabGrad.addColorStop(0.55, '#b67879');
+    hijabGrad.addColorStop(1, '#8b5152');
     ctx.fillStyle = hijabGrad;
-    ctx.strokeStyle = '#1c120d';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#23140e';
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.arc(0, -18.5, 10.6, Math.PI * 0.72, Math.PI * 2.28);
+    ctx.arc(0, -18.5, 10.4, Math.PI * 0.72, Math.PI * 2.28);
     ctx.lineTo(7, -8);
     ctx.quadraticCurveTo(0, -6, -7, -8);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Inner face frame
+    // Subtle hijab drape fold
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, -19, 8.8, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+
     ctx.fillStyle = skinGrad;
     ctx.beginPath();
     ctx.ellipse(0.8, -17.5, 6.2, 6.8, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Soft blush inside face frame
+    ctx.fillStyle = 'rgba(232, 108, 98, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(-2.5, -15.3, 1.5, 0.9, 0, 0, Math.PI * 2);
+    ctx.ellipse(4.8, -15.3, 1.5, 0.9, 0, 0, Math.PI * 2);
+    ctx.fill();
   } else if (variant === 'thief') {
-    // Dark stealth beanie
     ctx.fillStyle = '#0f172a';
     ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(0, -20, 9.5, Math.PI, Math.PI * 2);
+    ctx.arc(0, -20, 9.4, Math.PI, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else {
@@ -286,34 +340,47 @@ function drawDetailedCharacter(
     ctx.fill();
   }
 
-  // Expressive Eyes with specular glint
+  // Expressive Eyes with soft sclera, iris & specular glint + subtle eyebrows
   const eyeX1 = variant === 'nona' ? -1.4 : -1.2;
   const eyeX2 = variant === 'nona' ? 4.2 : 4.5;
+  ctx.strokeStyle = '#3f2318';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(eyeX1 - 1.3, -20.2);
+  ctx.lineTo(eyeX1 + 1.3, -20.4);
+  ctx.moveTo(eyeX2 - 1.3, -20.4);
+  ctx.lineTo(eyeX2 + 1.3, -20.2);
+  ctx.stroke();
+
   for (const ex of [eyeX1, eyeX2]) {
-    ctx.fillStyle = '#1c120d';
+    ctx.fillStyle = '#fffdf9';
     ctx.beginPath();
-    ctx.arc(ex, -17.8, 1.4, 0, Math.PI * 2);
+    ctx.ellipse(ex, -17.8, 1.6, 1.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#23140e';
+    ctx.beginPath();
+    ctx.arc(ex + 0.15, -17.8, 1.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(ex - 0.4, -18.2, 0.5, 0, Math.PI * 2);
+    ctx.arc(ex - 0.35, -18.2, 0.45, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Subtle smile
-  ctx.strokeStyle = '#9a5b44';
+  ctx.strokeStyle = '#8f4f39';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.arc(1.6, -15, 2.2, 0.15, Math.PI - 0.25);
+  ctx.arc(1.6, -15.1, 2.1, 0.15, Math.PI - 0.25);
   ctx.stroke();
 
-  // Carried Books Stack or Covered Dish Trays
+  // Carried Books, Dish Trays, or Outdoor Harvest Items
   carryingBooks.forEach((b, idx) => {
     if (dishes) {
       const ty = -1 - idx * 6.5;
       ctx.fillStyle = '#f8fafc';
-      ctx.strokeStyle = '#1c120d';
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = '#23140e';
+      ctx.lineWidth = 1.2;
       drawRoundedRect(ctx, 7, ty, 13, 5, 2.5);
       ctx.fill();
       ctx.stroke();
@@ -322,11 +389,21 @@ function drawDetailedCharacter(
       ctx.arc(13.5, ty, 4.5, Math.PI, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    } else if (asExplorer) {
+      const ty = -1 - idx * 5.2;
+      ctx.fillStyle = b.color;
+      ctx.strokeStyle = '#23140e';
+      ctx.lineWidth = 1.1;
+      drawRoundedRect(ctx, 7.5, ty, 11, 5, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(9, ty + 1, 7, 1.5);
     } else {
       ctx.fillStyle = b.color;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.3;
-      drawRoundedRect(ctx, 8, -2 - idx * 6, 12, 5.5, 1.5);
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 1.2;
+      drawRoundedRect(ctx, 8, -2 - idx * 6, 12, 5.5, 1.6);
       ctx.fill();
       ctx.stroke();
     }
@@ -335,7 +412,7 @@ function drawDetailedCharacter(
   if (stolenBook) {
     ctx.fillStyle = '#fbbf24';
     ctx.strokeStyle = '#991b1b';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
     drawRoundedRect(ctx, 7, -4, 10, 12, 2);
     ctx.fill();
     ctx.stroke();
@@ -371,9 +448,26 @@ export type HitTarget =
   | {kind: 'customer'; id?: string}
   | {kind: 'mess'; id: string}
   | {kind: 'shelf'; id: GenreId}
+  | {kind: 'outdoorNode'; id: string}
   | {kind: 'floor'; x: number; y: number};
 
 export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitTarget {
+  if (snapshot.gameRoom === 'outdoor' && snapshot.outdoor) {
+    for (let i = snapshot.outdoor.wildlife.length - 1; i >= 0; i--) {
+      const w = snapshot.outdoor.wildlife[i];
+      if (w.state === 'ROAMING' && Math.hypot(x - w.x, y - (w.y - 6)) <= 36) {
+        return {kind: 'visitor', id: w.id};
+      }
+    }
+    for (let i = snapshot.outdoor.nodes.length - 1; i >= 0; i--) {
+      const n = snapshot.outdoor.nodes[i];
+      if (Math.hypot(x - n.x, y - n.y) <= 46) {
+        return {kind: 'outdoorNode', id: n.id};
+      }
+    }
+    return {kind: 'floor', x, y};
+  }
+
   const isMasak = snapshot.gameRoom === 'rumah_masak';
 
   for (let i = snapshot.visitors.length - 1; i >= 0; i--) {
@@ -437,6 +531,7 @@ export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitT
 export class PixelLibraryRenderer {
   private bgCanvas: HTMLCanvasElement;
   private masakBgCanvas: HTMLCanvasElement;
+  private outdoorBgCanvas: HTMLCanvasElement;
   private particles: LiveParticle[] = [];
   private seenBurstIds = new Set<string>();
   private interpPositions = new Map<string, {x: number; y: number}>();
@@ -455,6 +550,11 @@ export class PixelLibraryRenderer {
     this.masakBgCanvas.width = BOARD_WIDTH;
     this.masakBgCanvas.height = BOARD_HEIGHT;
     this.prerenderMasakBackground();
+
+    this.outdoorBgCanvas = document.createElement('canvas');
+    this.outdoorBgCanvas.width = OUTDOOR_WIDTH;
+    this.outdoorBgCanvas.height = OUTDOOR_HEIGHT;
+    this.prerenderOutdoorBackground();
   }
 
   public getCamera(): CameraView {
@@ -975,6 +1075,183 @@ export class PixelLibraryRenderer {
     ctx.fillText('LOKET DRIVE-THRU', dx + dw / 2, dy + 23);
   }
 
+  private prerenderOutdoorBackground() {
+    const ctx = this.outdoorBgCanvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = true;
+
+    // 1. Lush Painterly Meadow Grass Base Gradient
+    const grassGrad = ctx.createRadialGradient(920, 560, 120, 920, 560, 1150);
+    grassGrad.addColorStop(0, '#69994e');
+    grassGrad.addColorStop(0.55, '#4e7d3c');
+    grassGrad.addColorStop(1, '#33592a');
+    ctx.fillStyle = grassGrad;
+    ctx.fillRect(0, 0, OUTDOOR_WIDTH, OUTDOOR_HEIGHT);
+
+    // 2. Organic Dappled Meadow Patches & Sunlit Glades
+    const patches = [
+      {x: 860, y: 560, rx: 240, ry: 170, col: 'rgba(163, 198, 108, 0.25)'},
+      {x: 1180, y: 450, rx: 210, ry: 150, col: 'rgba(145, 184, 92, 0.22)'},
+      {x: 680, y: 310, rx: 190, ry: 130, col: 'rgba(65, 110, 50, 0.24)'},
+      {x: 1220, y: 820, rx: 250, ry: 165, col: 'rgba(130, 175, 86, 0.2)'},
+      {x: 560, y: 880, rx: 160, ry: 120, col: 'rgba(155, 190, 98, 0.22)'},
+    ];
+    for (const p of patches) {
+      ctx.fillStyle = p.col;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Grass tufts & wildflowers scattered naturally
+    for (let i = 0; i < 190; i++) {
+      const gx = ((i * 197 + 43) % (OUTDOOR_WIDTH - 90)) + 45;
+      const gy = ((i * 271 + 79) % (OUTDOOR_HEIGHT - 90)) + 45;
+      if (gx < 465 && gy > 495 && gy < 1075) continue;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(42, 76, 34, 0.45)' : 'rgba(182, 214, 120, 0.35)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx - 3, gy - 6);
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx + 3, gy - 5);
+      ctx.stroke();
+
+      if (i % 6 === 0) {
+        ctx.fillStyle = i % 12 === 0 ? '#fef08a' : i % 18 === 0 ? '#fbcfe8' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(gx + 6, gy - 2, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3. Soft Winding Earth & Pebble Camp Trails
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const drawTrail = (pts: Array<[number, number]>, width: number) => {
+      ctx.strokeStyle = 'rgba(120, 86, 52, 0.38)';
+      ctx.lineWidth = width + 14;
+      ctx.beginPath();
+      pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#c8a97e';
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#d9be97';
+      ctx.lineWidth = width * 0.55;
+      ctx.beginPath();
+      pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.stroke();
+    };
+
+    // Trails radiating from Central Camp (890, 560)
+    drawTrail([[890, 565], [680, 650], [540, 755], [445, 775]], 34); // To Pier
+    drawTrail([[890, 565], [820, 410], [740, 290]], 26); // To North Woods
+    drawTrail([[890, 565], [1055, 530], [1235, 360], [1360, 260]], 28); // To Bushcraft & Ridge
+    drawTrail([[890, 565], [960, 740], [1160, 815]], 26); // To East Glade
+
+    // 4. Central Camp Clearing Dirt & Gravel Pad
+    const campGrad = ctx.createRadialGradient(890, 550, 30, 890, 550, 210);
+    campGrad.addColorStop(0, '#c6a57a');
+    campGrad.addColorStop(0.7, '#b59268');
+    campGrad.addColorStop(1, 'rgba(148, 122, 82, 0)');
+    ctx.fillStyle = campGrad;
+    ctx.beginPath();
+    ctx.ellipse(890, 550, 235, 175, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5. Curved Western Forest Lake + Sandy Pebble Shore
+    ctx.save();
+    // Sandy shore rim
+    ctx.fillStyle = '#d6bf96';
+    ctx.beginPath();
+    ctx.moveTo(0, 485);
+    ctx.bezierCurveTo(260, 468, 455, 520, 468, 665);
+    ctx.bezierCurveTo(476, 770, 465, 920, 478, 1020);
+    ctx.bezierCurveTo(472, 1085, 290, 1110, 0, 1115);
+    ctx.closePath();
+    ctx.fill();
+
+    // Deep sapphire/emerald lake water
+    const waterGrad = ctx.createRadialGradient(210, 780, 40, 220, 790, 390);
+    waterGrad.addColorStop(0, '#1d6b7d');
+    waterGrad.addColorStop(0.65, '#19566b');
+    waterGrad.addColorStop(1, '#123e52');
+    ctx.fillStyle = waterGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 502);
+    ctx.bezierCurveTo(245, 488, 434, 535, 444, 670);
+    ctx.bezierCurveTo(452, 775, 440, 915, 452, 1005);
+    ctx.bezierCurveTo(445, 1068, 270, 1090, 0, 1094);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle shoreline foam rim
+    ctx.strokeStyle = 'rgba(218, 245, 250, 0.42)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Lake pebbles & cattail reeds
+    for (const [rx, ry] of [
+      [448, 595],
+      [454, 690],
+      [456, 865],
+      [462, 955],
+    ]) {
+      ctx.fillStyle = '#4d7c3f';
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath();
+        ctx.moveTo(rx + k * 4, ry + 8);
+        ctx.quadraticCurveTo(rx + k * 6, ry - 8, rx + k * 5, ry - 16);
+        ctx.lineTo(rx + k * 4 + 2, ry + 8);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // 6. Detailed 3D Wooden Fishing Pier (x: 335..500, y: 745..805)
+    ctx.fillStyle = 'rgba(10, 28, 38, 0.35)';
+    drawRoundedRect(ctx, 338, 754, 166, 56, 5);
+    ctx.fill();
+
+    const pierWood = ctx.createLinearGradient(335, 745, 335, 804);
+    pierWood.addColorStop(0, '#a66e46');
+    pierWood.addColorStop(1, '#734729');
+    ctx.fillStyle = pierWood;
+    drawRoundedRect(ctx, 335, 746, 166, 56, 5);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(54, 30, 14, 0.45)';
+    ctx.lineWidth = 1.4;
+    for (let px = 348; px < 498; px += 14) {
+      ctx.beginPath();
+      ctx.moveTo(px, 747);
+      ctx.lineTo(px, 801);
+      ctx.stroke();
+    }
+    // Mooring posts
+    for (const [mx, my] of [
+      [342, 748],
+      [342, 796],
+      [420, 748],
+      [420, 796],
+      [492, 748],
+      [492, 796],
+    ]) {
+      ctx.fillStyle = '#4b2a14';
+      ctx.beginPath();
+      ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#b77f54';
+      ctx.beginPath();
+      ctx.arc(mx - 1, my - 1.5, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   private emitParticles(x: number, y: number, kind: string) {
     const colors: Record<string, string[]> = {
       sale: ['#fbbf24', '#10b981', '#fef08a'],
@@ -1027,14 +1304,29 @@ export class PixelLibraryRenderer {
   ) {
     ctx.imageSmoothingEnabled = true;
 
+    const isOutdoor = snapshot.gameRoom === 'outdoor';
+    const isMasak = snapshot.gameRoom === 'rumah_masak';
+    const worldW = isOutdoor ? OUTDOOR_WIDTH : BOARD_WIDTH;
+    const worldH = isOutdoor ? OUTDOOR_HEIGHT : BOARD_HEIGHT;
+
     const vw = ctx.canvas.width || BOARD_WIDTH;
     const vh = ctx.canvas.height || BOARD_HEIGHT;
     const coverScale = Math.max(vw / BOARD_WIDTH, vh / BOARD_HEIGHT);
     const isWideMobile = vw / vh > BOARD_WIDTH / BOARD_HEIGHT + 0.12;
 
-    // 1. Update Living 2.5D Camera POV (tracks active player smoothly within bounds)
+    // 1. Update Living 2.5D Camera POV (keeps crisp close-up zoom while panning Open World)
     const focusPlayer = snapshot.players.find((p) => p.id === mySlot) ?? snapshot.players[0];
-    const targetZoom = snapshot.mode === 'local_coop' ? 1.03 : isWideMobile ? 1.02 : 1.13;
+    const targetZoom = isOutdoor
+      ? snapshot.mode === 'local_coop'
+        ? 0.94
+        : isWideMobile
+          ? 0.98
+          : 1.06
+      : snapshot.mode === 'local_coop'
+        ? 1.03
+        : isWideMobile
+          ? 1.02
+          : 1.13;
 
     const camLerp = Math.min(1, dt * 5.2);
     this.camera.zoom += (targetZoom - this.camera.zoom) * camLerp;
@@ -1043,12 +1335,16 @@ export class PixelLibraryRenderer {
     const halfViewW = vw / (2 * effectiveZoom);
     const halfViewH = vh / (2 * effectiveZoom);
 
-    let targetCamX = BOARD_WIDTH / 2;
-    let targetCamY = BOARD_HEIGHT / 2;
+    let targetCamX = worldW / 2;
+    let targetCamY = worldH / 2;
     if (focusPlayer) {
-      const lookAheadX = focusPlayer.isMoving ? (focusPlayer.facing === 'right' ? 28 : -28) : 0;
-      targetCamX = clamp(focusPlayer.x + lookAheadX, halfViewW, BOARD_WIDTH - halfViewW);
-      targetCamY = clamp(focusPlayer.y, halfViewH, BOARD_HEIGHT - halfViewH);
+      const lookAheadX = focusPlayer.isMoving ? (focusPlayer.facing === 'right' ? 32 : -32) : 0;
+      const minX = Math.min(worldW / 2, halfViewW);
+      const maxX = Math.max(worldW / 2, worldW - halfViewW);
+      const minY = Math.min(worldH / 2, halfViewH);
+      const maxY = Math.max(worldH / 2, worldH - halfViewH);
+      targetCamX = clamp(focusPlayer.x + lookAheadX, minX, maxX);
+      targetCamY = clamp(focusPlayer.y, minY, maxY);
     }
 
     this.camera.x += (targetCamX - this.camera.x) * camLerp;
@@ -1058,7 +1354,7 @@ export class PixelLibraryRenderer {
     this.lastEffectiveZoom = effectiveZoom;
 
     ctx.save();
-    ctx.fillStyle = '#2a1911';
+    ctx.fillStyle = isOutdoor ? '#213a1c' : '#2a1911';
     ctx.fillRect(0, 0, vw, vh);
 
     // Apply Camera POV Transform
@@ -1066,110 +1362,113 @@ export class PixelLibraryRenderer {
     ctx.scale(effectiveZoom, effectiveZoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    // 2. Blit Pre-rendered 3D-shaded Room Background
-    const isMasak = snapshot.gameRoom === 'rumah_masak';
-    ctx.drawImage(isMasak ? this.masakBgCanvas : this.bgCanvas, 0, 0);
+    if (isOutdoor && snapshot.outdoor) {
+      this.renderOutdoorWorld(ctx, snapshot, timeSec, dt, highEffects);
+    } else {
+      // 2. Blit Pre-rendered 3D-shaded Indoor Background
+      ctx.drawImage(isMasak ? this.masakBgCanvas : this.bgCanvas, 0, 0);
 
-    // 3. Arched Window Sky (reflects Day -> Sunset -> Starry Night!)
-    this.drawWindowsSky(ctx, snapshot);
+      // 3. Arched Window Sky (reflects Day -> Sunset -> Starry Night!)
+      this.drawWindowsSky(ctx, snapshot);
 
-    // 4. Security Gate LEDs (Rumah Buku only)
-    if (!isMasak) {
-      const thiefEscaping = snapshot.visitors.some(
-        (v) => v.role === 'THIEF' && v.state === 'ESCAPING',
-      );
-      const ledColor =
-        thiefEscaping && Math.floor(timeSec * 8) % 2 === 0 ? '#ef4444' : '#22c55e';
-      ctx.fillStyle = ledColor;
-      ctx.beginPath();
-      ctx.arc(ENTRANCE_POS.x - 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
-      ctx.arc(ENTRANCE_POS.x + 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
+      // 4. Security Gate LEDs (Rumah Buku only)
+      if (!isMasak) {
+        const thiefEscaping = snapshot.visitors.some(
+          (v) => v.role === 'THIEF' && v.state === 'ESCAPING',
+        );
+        const ledColor =
+          thiefEscaping && Math.floor(timeSec * 8) % 2 === 0 ? '#ef4444' : '#22c55e';
+        ctx.fillStyle = ledColor;
+        ctx.beginPath();
+        ctx.arc(ENTRANCE_POS.x - 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
+        ctx.arc(ENTRANCE_POS.x + 69, ENTRANCE_POS.y - 26, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-    // 5. Cashier & Drive-Thru Ready Highlights
-    const waitingCustomers = snapshot.customers.filter((c) => c.state === 'WAITING');
-    const readyCounter = snapshot.players.some((p) =>
-      p.carriedBooks.some((b) =>
-        waitingCustomers.some((c) => c.channel !== 'drivethru' && c.wantedBook.id === b.id),
-      ),
-    );
-    if (readyCounter) {
-      ctx.strokeStyle = Math.floor(timeSec * 4) % 2 === 0 ? '#10b981' : '#34d399';
-      ctx.lineWidth = 4;
-      drawRoundedRect(ctx, isMasak ? 96 : 102, 512, isMasak ? 216 : 256, 70, 12);
-      ctx.stroke();
-    }
-    if (isMasak) {
-      const readyDriveThru = snapshot.players.some((p) =>
+      // 5. Cashier & Drive-Thru Ready Highlights
+      const waitingCustomers = snapshot.customers.filter((c) => c.state === 'WAITING');
+      const readyCounter = snapshot.players.some((p) =>
         p.carriedBooks.some((b) =>
-          waitingCustomers.some((c) => c.channel === 'drivethru' && c.wantedBook.id === b.id),
+          waitingCustomers.some((c) => c.channel !== 'drivethru' && c.wantedBook.id === b.id),
         ),
       );
-      if (readyDriveThru) {
-        ctx.strokeStyle = Math.floor(timeSec * 4) % 2 === 0 ? '#fbbf24' : '#34d399';
+      if (readyCounter) {
+        ctx.strokeStyle = Math.floor(timeSec * 4) % 2 === 0 ? '#10b981' : '#34d399';
         ctx.lineWidth = 4;
-        drawRoundedRect(ctx, 613, 490, 144, 46, 10);
+        drawRoundedRect(ctx, isMasak ? 96 : 102, 512, isMasak ? 216 : 256, 70, 12);
         ctx.stroke();
       }
+      if (isMasak) {
+        const readyDriveThru = snapshot.players.some((p) =>
+          p.carriedBooks.some((b) =>
+            waitingCustomers.some((c) => c.channel === 'drivethru' && c.wantedBook.id === b.id),
+          ),
+        );
+        if (readyDriveThru) {
+          ctx.strokeStyle = Math.floor(timeSec * 4) % 2 === 0 ? '#fbbf24' : '#34d399';
+          ctx.lineWidth = 4;
+          drawRoundedRect(ctx, 613, 490, 144, 46, 10);
+          ctx.stroke();
+        }
+      }
+
+      // 6. 3D Perspective Shelves / Kitchen Stations
+      const stations = getStationsForRoom(snapshot.gameRoom);
+      for (const shelf of stations) {
+        this.drawShelf3D(
+          ctx,
+          shelf,
+          snapshot.gameRoom,
+          snapshot.highlightedShelfId === shelf.id,
+          snapshot.messPiles.some((m) => m.shelfId === shelf.id),
+          timeSec,
+        );
+      }
+
+      // 7. Messy Book Piles / Dirty Plates
+      for (const mess of snapshot.messPiles) {
+        this.drawMessPile(ctx, mess, snapshot.gameRoom, timeSec);
+      }
+
+      // 8. Depth-sorted Characters & Drive-Thru Vehicles
+      type DrawEntity = {y: number; draw: () => void};
+      const drawList: DrawEntity[] = [];
+
+      for (const c of snapshot.customers) {
+        const pos = this.smoothPos(c.id, c.x, c.y, dt);
+        const ready = snapshot.players.some((p) =>
+          p.carriedBooks.some((b) => b.id === c.wantedBook.id),
+        );
+        drawList.push({
+          y: pos.y,
+          draw: () => this.drawCustomer(ctx, c, pos.x, pos.y, ready, timeSec, snapshot.dayProgress),
+        });
+      }
+
+      for (const v of snapshot.visitors) {
+        const pos = this.smoothPos(v.id, v.x, v.y, dt);
+        drawList.push({
+          y: pos.y,
+          draw: () => this.drawVisitor(ctx, v, pos.x, pos.y, timeSec),
+        });
+      }
+
+      for (const p of snapshot.players) {
+        const pos = this.smoothPos(p.id, p.x, p.y, dt);
+        drawList.push({
+          y: pos.y + 1,
+          draw: () => this.drawLibrarian(ctx, p, pos.x, pos.y, timeSec, snapshot.gameRoom),
+        });
+      }
+
+      drawList.sort((a, b) => a.y - b.y);
+      for (const item of drawList) {
+        item.draw();
+      }
+
+      // 9. Atmospheric Day & Night Lighting Overlay + Warm Lamp Pools
+      this.drawDayNightLighting(ctx, snapshot, timeSec, highEffects);
     }
-
-    // 6. 3D Perspective Shelves / Kitchen Stations
-    const stations = getStationsForRoom(snapshot.gameRoom);
-    for (const shelf of stations) {
-      this.drawShelf3D(
-        ctx,
-        shelf,
-        snapshot.gameRoom,
-        snapshot.highlightedShelfId === shelf.id,
-        snapshot.messPiles.some((m) => m.shelfId === shelf.id),
-        timeSec,
-      );
-    }
-
-    // 7. Messy Book Piles / Dirty Plates
-    for (const mess of snapshot.messPiles) {
-      this.drawMessPile(ctx, mess, snapshot.gameRoom, timeSec);
-    }
-
-    // 8. Depth-sorted Characters & Drive-Thru Vehicles
-    type DrawEntity = {y: number; draw: () => void};
-    const drawList: DrawEntity[] = [];
-
-    for (const c of snapshot.customers) {
-      const pos = this.smoothPos(c.id, c.x, c.y, dt);
-      const ready = snapshot.players.some((p) =>
-        p.carriedBooks.some((b) => b.id === c.wantedBook.id),
-      );
-      drawList.push({
-        y: pos.y,
-        draw: () => this.drawCustomer(ctx, c, pos.x, pos.y, ready, timeSec, snapshot.dayProgress),
-      });
-    }
-
-    for (const v of snapshot.visitors) {
-      const pos = this.smoothPos(v.id, v.x, v.y, dt);
-      drawList.push({
-        y: pos.y,
-        draw: () => this.drawVisitor(ctx, v, pos.x, pos.y, timeSec),
-      });
-    }
-
-    for (const p of snapshot.players) {
-      const pos = this.smoothPos(p.id, p.x, p.y, dt);
-      drawList.push({
-        y: pos.y + 1,
-        draw: () => this.drawLibrarian(ctx, p, pos.x, pos.y, timeSec, snapshot.gameRoom),
-      });
-    }
-
-    drawList.sort((a, b) => a.y - b.y);
-    for (const item of drawList) {
-      item.draw();
-    }
-
-    // 9. Atmospheric Day & Night Lighting Overlay + Warm Lamp Pools
-    this.drawDayNightLighting(ctx, snapshot, timeSec, highEffects);
 
     // 10. Particles
     for (const burst of snapshot.particleBursts) {
@@ -1225,6 +1524,599 @@ export class PixelLibraryRenderer {
     }
 
     ctx.restore();
+  }
+
+  private renderOutdoorWorld(
+    ctx: CanvasRenderingContext2D,
+    snapshot: GameSnapshot,
+    timeSec: number,
+    dt: number,
+    highEffects: boolean,
+  ) {
+    const outdoor = snapshot.outdoor!;
+    const camp = outdoor.camp;
+
+    // 1. Pre-rendered Meadow, Trails & Lake Shore
+    ctx.drawImage(this.outdoorBgCanvas, 0, 0);
+
+    // 2. Animated Lake Ripples, Water Caustics & Swimming Fish Shadows
+    for (let i = 0; i < 6; i++) {
+      const rx = 115 + ((i * 73) % 270);
+      const ry = 595 + ((i * 89) % 415);
+      const pulse = (timeSec * 0.65 + i * 0.35) % 1;
+      ctx.strokeStyle = `rgba(186, 230, 253, ${0.32 * (1 - pulse)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, 10 + pulse * 24, 4 + pulse * 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Swimming fish silhouette
+      const fx = 160 + ((i * 55 + timeSec * 18) % 210);
+      const fy = 620 + i * 68 + Math.sin(timeSec * 2 + i) * 7;
+      ctx.fillStyle = 'rgba(12, 42, 58, 0.48)';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 9, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bamboo Dock Extension when upgraded via Bushcraft
+    if (camp.dockUpgraded) {
+      ctx.fillStyle = 'rgba(10, 28, 38, 0.32)';
+      drawRoundedRect(ctx, 275, 756, 70, 50, 4);
+      ctx.fill();
+      ctx.fillStyle = '#ca9a4e';
+      drawRoundedRect(ctx, 275, 749, 70, 50, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#713f12';
+      ctx.lineWidth = 1.2;
+      for (let bx = 285; bx < 340; bx += 11) {
+        ctx.beginPath();
+        ctx.moveTo(bx, 750);
+        ctx.lineTo(bx, 798);
+        ctx.stroke();
+      }
+      // Dock lantern post
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(342, 738, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Depth-sorted Outdoor Trees, Tent, Nodes, Wildlife & Explorers
+    type DrawEntity = {y: number; draw: () => void};
+    const drawList: DrawEntity[] = [];
+
+    for (const tree of OUTDOOR_TREES) {
+      drawList.push({
+        y: tree.y,
+        draw: () => this.drawOutdoorTree(ctx, tree.x, tree.y, tree.scale, tree.kind, timeSec),
+      });
+    }
+
+    if (camp.tentBuilt) {
+      drawList.push({
+        y: 418,
+        draw: () => this.drawOutdoorTent(ctx, 800, 405, snapshot.dayProgress),
+      });
+    }
+
+    if (camp.lanternsLit) {
+      for (const [lx, ly] of [
+        [720, 495],
+        [1045, 445],
+        [710, 620],
+        [1035, 625],
+      ]) {
+        drawList.push({
+          y: ly,
+          draw: () => this.drawCampLanternPost(ctx, lx, ly, timeSec),
+        });
+      }
+    }
+
+    for (const node of outdoor.nodes) {
+      drawList.push({
+        y: node.y,
+        draw: () => this.drawOutdoorNode(ctx, node, camp, timeSec),
+      });
+    }
+
+    for (const wild of outdoor.wildlife) {
+      if (wild.state !== 'ROAMING') continue;
+      const pos = this.smoothPos(wild.id, wild.x, wild.y, dt);
+      drawList.push({
+        y: pos.y,
+        draw: () => this.drawOutdoorWildlife(ctx, wild, pos.x, pos.y, timeSec),
+      });
+    }
+
+    for (const p of snapshot.players) {
+      const pos = this.smoothPos(p.id, p.x, p.y, dt);
+      drawList.push({
+        y: pos.y + 1,
+        draw: () => this.drawLibrarian(ctx, p, pos.x, pos.y, timeSec, snapshot.gameRoom),
+      });
+    }
+
+    drawList.sort((a, b) => a.y - b.y);
+    for (const item of drawList) {
+      item.draw();
+    }
+
+    // 4. Outdoor Golden-Hour / Starlit Night Lighting + Campfire Warmth & Fireflies
+    this.drawOutdoorDayNightLighting(ctx, snapshot, camp, timeSec, highEffects);
+  }
+
+  private drawOutdoorTree(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    scale: number,
+    kind: 'pine' | 'oak',
+    timeSec: number,
+  ) {
+    const sway = Math.sin(timeSec * 1.4 + x * 0.02) * 2.2;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Soft dappled ground shadow
+    ctx.fillStyle = 'rgba(18, 36, 16, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(8, 6, 36, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Textured bark trunk
+    const trunkGrad = ctx.createLinearGradient(-7, -38, 7, 4);
+    trunkGrad.addColorStop(0, '#6d4429');
+    trunkGrad.addColorStop(1, '#3e2312');
+    ctx.fillStyle = trunkGrad;
+    drawRoundedRect(ctx, -6, -34, 12, 38, 3);
+    ctx.fill();
+
+    if (kind === 'pine') {
+      const tiers = [
+        {y: -26, w: 38, h: 34, c1: '#2d6a3e', c2: '#1a4326'},
+        {y: -50, w: 30, h: 32, c1: '#377e49', c2: '#20512d'},
+        {y: -72, w: 22, h: 28, c1: '#49985a', c2: '#286135'},
+      ];
+      for (const t of tiers) {
+        const g = ctx.createLinearGradient(-t.w, t.y - t.h, t.w, t.y);
+        g.addColorStop(0, t.c1);
+        g.addColorStop(1, t.c2);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(sway, t.y - t.h);
+        ctx.lineTo(t.w + sway * 0.4, t.y);
+        ctx.quadraticCurveTo(0, t.y + 8, -t.w + sway * 0.4, t.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else {
+      const puffs = [
+        {px: -18 + sway * 0.5, py: -44, r: 22},
+        {px: 18 + sway * 0.5, py: -44, r: 22},
+        {px: 0 + sway * 0.7, py: -60, r: 26},
+      ];
+      for (const pf of puffs) {
+        const g = ctx.createRadialGradient(pf.px - 6, pf.py - 8, 3, pf.px, pf.py, pf.r);
+        g.addColorStop(0, '#69a84f');
+        g.addColorStop(1, '#26532b');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(pf.px, pf.py, pf.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawOutdoorTent(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    dayProgress: number,
+  ) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Tent ground shadow
+    ctx.fillStyle = 'rgba(20, 30, 18, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(6, 12, 52, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Olive & cream 3D canvas A-frame tent
+    ctx.fillStyle = '#3f5732';
+    ctx.beginPath();
+    ctx.moveTo(-42, 8);
+    ctx.lineTo(-10, -44);
+    ctx.lineTo(36, -42);
+    ctx.lineTo(46, 6);
+    ctx.closePath();
+    ctx.fill();
+
+    const frontGrad = ctx.createLinearGradient(-42, -44, 16, 12);
+    frontGrad.addColorStop(0, '#c8b68e');
+    frontGrad.addColorStop(1, '#8c7a56');
+    ctx.fillStyle = frontGrad;
+    ctx.strokeStyle = '#2b2116';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-42, 8);
+    ctx.lineTo(-10, -44);
+    ctx.lineTo(18, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Interior tent doorway (warm lantern glow at dusk/night)
+    ctx.fillStyle = dayProgress >= 0.52 ? '#f59e0b' : '#261c12';
+    ctx.beginPath();
+    ctx.moveTo(-24, 9);
+    ctx.lineTo(-10, -24);
+    ctx.lineTo(4, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    this.drawTagBox(ctx, 2, -56, 'Tenda Liburan', '#3f6212', '#fef3c7');
+    ctx.restore();
+  }
+
+  private drawCampLanternPost(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    timeSec: number,
+  ) {
+    ctx.fillStyle = '#452613';
+    drawRoundedRect(ctx, x - 3, y - 34, 6, 36, 2);
+    ctx.fill();
+    ctx.fillRect(x - 2, y - 34, 12, 4);
+    const sway = Math.sin(timeSec * 3 + x) * 1.2;
+    ctx.fillStyle = '#fef08a';
+    drawRoundedRect(ctx, x + 5 + sway, y - 30, 8, 11, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  private drawOutdoorNode(
+    ctx: CanvasRenderingContext2D,
+    node: OutdoorNode,
+    camp: OutdoorCampState,
+    timeSec: number,
+  ) {
+    const dim = node.cooldown > 0;
+    ctx.save();
+    ctx.translate(node.x, node.y);
+    if (dim) ctx.globalAlpha = 0.45;
+
+    if (node.kind === 'campfire') {
+      // Ash pit & stone ring (more stones at Lv.2)
+      ctx.fillStyle = 'rgba(20, 14, 10, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(0, 6, 34, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const stoneCount = camp.campfireLevel >= 2 ? 12 : 8;
+      for (let i = 0; i < stoneCount; i++) {
+        const ang = (Math.PI * 2 * i) / stoneCount;
+        ctx.fillStyle = i % 2 === 0 ? '#78716c' : '#57534e';
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 24, Math.sin(ang) * 11 + 2, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Crossed firewood logs
+      ctx.fillStyle = '#5c3317';
+      ctx.fillRect(-14, -1, 28, 6);
+      ctx.fillRect(-4, -6, 8, 16);
+
+      // Flickering layered flames
+      const fl = Math.sin(timeSec * 14) * 3;
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.moveTo(-12, 2);
+      ctx.quadraticCurveTo(-8, -22 - fl, 0, -28 - fl);
+      ctx.quadraticCurveTo(10, -20 + fl, 12, 2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(-6, 2);
+      ctx.quadraticCurveTo(-2, -14 + fl * 0.5, 0, -18 - fl * 0.5);
+      ctx.quadraticCurveTo(5, -12, 6, 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cooking tripod & iron pot
+      ctx.strokeStyle = '#3f2312';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-22, 6);
+      ctx.lineTo(0, -34);
+      ctx.lineTo(22, 6);
+      ctx.stroke();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(0, -14, 9, 0, Math.PI);
+      ctx.fill();
+
+      this.drawTagBox(
+        ctx,
+        0,
+        28,
+        camp.campfireLevel >= 2 ? 'Api Unggun Lv.2 · Masak' : 'Api Unggun · Masak',
+        '#9a3412',
+        '#fef3c7',
+      );
+    } else if (node.kind === 'bushcraft_bench') {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      drawRoundedRect(ctx, -30, -6, 64, 34, 6);
+      ctx.fill();
+      ctx.fillStyle = '#78350f';
+      drawRoundedRect(ctx, -32, -12, 64, 32, 6);
+      ctx.fill();
+      ctx.fillStyle = '#b45309';
+      drawRoundedRect(ctx, -30, -16, 60, 24, 5);
+      ctx.fill();
+      // Blueprint & axe/tools on bench
+      ctx.fillStyle = '#fef3c7';
+      drawRoundedRect(ctx, -20, -11, 20, 13, 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(8, -10, 12, 6);
+      this.drawTagBox(ctx, 0, 28, 'Meja Bushcraft', '#78350f', '#ffffff');
+    } else if (node.kind === 'picnic_table') {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      drawRoundedRect(ctx, -34, -8, 72, 36, 7);
+      ctx.fill();
+      ctx.fillStyle = '#92400e';
+      drawRoundedRect(ctx, -36, -14, 72, 34, 7);
+      ctx.fill();
+      // Red-cream checkered picnic cloth
+      ctx.fillStyle = '#fef2f2';
+      drawRoundedRect(ctx, -24, -12, 48, 28, 4);
+      ctx.fill();
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-16, -10, 10, 24);
+      ctx.fillRect(6, -10, 10, 24);
+      this.drawTagBox(ctx, 0, 30, 'Meja Piknik · Sajikan', '#047857', '#ffffff');
+    } else if (node.kind === 'fishing_spot') {
+      const pulse = 1 + Math.sin(timeSec * 3.5 + node.x) * 0.14;
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(-6, 0, 16 * pulse, 8 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Floating red-white bobber
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(-6, Math.sin(timeSec * 4) * 2 - 2, 4.5, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-6, Math.sin(timeSec * 4) * 2 - 2, 4.5, 0, Math.PI);
+      ctx.fill();
+      this.drawTagBox(ctx, 0, 24, `${node.label} · Pancing`, '#0369a1', '#ffffff');
+    } else if (node.kind === 'forage_wood') {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(0, 6, 22, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (const [lx, ly] of [
+        [-8, 2],
+        [4, 2],
+        [-2, -6],
+      ]) {
+        ctx.fillStyle = '#7c4724';
+        drawRoundedRect(ctx, lx - 10, ly - 4, 20, 8, 3);
+        ctx.fill();
+        ctx.fillStyle = '#d9b99b';
+        ctx.beginPath();
+        ctx.arc(lx + 9, ly, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      this.drawTagBox(ctx, 0, 23, dim ? 'Tumbuh...' : node.label, '#5c3317', '#fef3c7');
+    } else if (node.kind === 'forage_stone') {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(0, 6, 22, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.ellipse(-6, 1, 13, 9, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.ellipse(7, -2, 10, 7.5, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      this.drawTagBox(ctx, 0, 23, dim ? 'Tumbuh...' : node.label, '#475569', '#ffffff');
+    } else if (node.kind === 'forage_herb') {
+      ctx.fillStyle = '#15803d';
+      for (const [bx, by, r] of [
+        [-9, 2, 10],
+        [9, 2, 10],
+        [0, -4, 12],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(-5, -4, 2.5, 0, Math.PI * 2);
+      ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      this.drawTagBox(ctx, 0, 23, dim ? 'Tumbuh...' : node.label, '#166534', '#fef3c7');
+    }
+
+    ctx.restore();
+  }
+
+  private drawOutdoorWildlife(
+    ctx: CanvasRenderingContext2D,
+    wild: OutdoorWildlife,
+    x: number,
+    y: number,
+    timeSec: number,
+  ) {
+    ctx.save();
+    ctx.translate(x, y);
+    const dir = wild.facing === 'left' ? -1 : 1;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 10, wild.species === 'deer' ? 16 : 10, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.scale(dir, 1);
+    const hop = Math.abs(Math.sin(timeSec * 6 + wild.x * 0.05)) * 2.5;
+    ctx.translate(0, -hop);
+
+    if (wild.species === 'rabbit') {
+      ctx.fillStyle = '#f5f5f4';
+      ctx.strokeStyle = '#44403c';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(-2, 0, 9, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(6, -5, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Long rabbit ears
+      ctx.beginPath();
+      ctx.ellipse(4, -13, 2, 6, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(7.5, -13, 2, 6, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (wild.species === 'deer') {
+      ctx.fillStyle = '#b45309';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.3;
+      // Legs
+      ctx.fillRect(-10, 2, 3, 9);
+      ctx.fillRect(6, 2, 3, 9);
+      // Body & neck
+      drawRoundedRect(ctx, -13, -6, 24, 12, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.arc(-4, -2, 1.4, 0, Math.PI * 2);
+      ctx.arc(2, -1, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.arc(11, -11, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Antlers
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(10, -16);
+      ctx.lineTo(13, -24);
+      ctx.moveTo(11, -20);
+      ctx.lineTo(16, -21);
+      ctx.stroke();
+    } else {
+      // Wild duck
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 9, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.arc(7, -6, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.moveTo(11, -6);
+      ctx.lineTo(16, -4.5);
+      ctx.lineTo(11, -3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    this.drawTagBox(ctx, 0, -28, `${wild.name} · Buru`, '#14532d', '#fef3c7');
+    ctx.restore();
+  }
+
+  private drawOutdoorDayNightLighting(
+    ctx: CanvasRenderingContext2D,
+    snapshot: GameSnapshot,
+    camp: OutdoorCampState,
+    timeSec: number,
+    highEffects: boolean,
+  ) {
+    const p = snapshot.dayProgress;
+    if (p >= 0.52 && p < 0.72) {
+      const duskAlpha = ((p - 0.52) / 0.2) * 0.2;
+      ctx.fillStyle = `rgba(217, 119, 6, ${duskAlpha})`;
+      ctx.fillRect(0, 0, OUTDOOR_WIDTH, OUTDOOR_HEIGHT);
+    } else if (p >= 0.72) {
+      const nightStrength = Math.min(1, (p - 0.72) / 0.1);
+      ctx.fillStyle = `rgba(10, 18, 42, ${0.42 * nightStrength})`;
+      ctx.fillRect(0, 0, OUTDOOR_WIDTH, OUTDOOR_HEIGHT);
+    }
+
+    if (highEffects) {
+      const fireBoost = p >= 0.72 ? 0.52 : p >= 0.52 ? 0.36 : 0.22;
+      const lights = [
+        {x: 890, y: 525, r: camp.campfireLevel >= 2 ? 225 : 175, a: fireBoost},
+      ];
+      if (camp.tentBuilt) {
+        lights.push({x: 792, y: 405, r: 120, a: p >= 0.52 ? 0.32 : 0.14});
+      }
+      if (camp.dockUpgraded) {
+        lights.push({x: 342, y: 745, r: 120, a: p >= 0.52 ? 0.35 : 0.16});
+      }
+      if (camp.lanternsLit) {
+        for (const [lx, ly] of [
+          [720, 480],
+          [1045, 430],
+          [710, 605],
+          [1035, 610],
+        ]) {
+          lights.push({x: lx, y: ly, r: 115, a: p >= 0.52 ? 0.36 : 0.18});
+        }
+      }
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const l of lights) {
+        const fl = Math.sin(timeSec * 4 + l.x) * 5;
+        const g = ctx.createRadialGradient(l.x, l.y, 10, l.x, l.y, l.r + fl);
+        g.addColorStop(0, `rgba(253, 224, 110, ${l.a})`);
+        g.addColorStop(0.55, `rgba(249, 115, 22, ${l.a * 0.35})`);
+        g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y, l.r + fl, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Drifting evening fireflies
+      if (p >= 0.48) {
+        for (let i = 0; i < 16; i++) {
+          const fx = 540 + ((i * 137) % 980) + Math.sin(timeSec * 1.4 + i) * 24;
+          const fy = 220 + ((i * 113) % 720) + Math.cos(timeSec * 1.2 + i * 2) * 18;
+          const glow = 0.35 + 0.55 * Math.abs(Math.sin(timeSec * 2.8 + i));
+          ctx.fillStyle = `rgba(254, 240, 138, ${glow})`;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
   }
 
   private drawWindowsSky(ctx: CanvasRenderingContext2D, snapshot: GameSnapshot) {
@@ -1652,16 +2544,27 @@ export class PixelLibraryRenderer {
       ctx.arc(2, -23, 7, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Car body
-      ctx.fillStyle = color;
+      // Glossy shaded car body
+      const carGrad = ctx.createLinearGradient(-40, -12, 40, 14);
+      carGrad.addColorStop(0, color);
+      carGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = carGrad;
       ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2;
       drawRoundedRect(ctx, -40, -10, 80, 22, 7);
       ctx.fill();
       ctx.stroke();
 
-      // Cabin roof & windshield
-      ctx.fillStyle = '#e2e8f0';
+      // Glossy hood reflection
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      drawRoundedRect(ctx, -35, -7, 26, 4, 2);
+      ctx.fill();
+
+      // Cabin roof & glass windshield
+      const roofGrad = ctx.createLinearGradient(-24, -22, 22, -7);
+      roofGrad.addColorStop(0, '#f8fafc');
+      roofGrad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = roofGrad;
       drawRoundedRect(ctx, -24, -22, 46, 15, 5);
       ctx.fill();
       ctx.stroke();
@@ -1670,6 +2573,10 @@ export class PixelLibraryRenderer {
       ctx.fill();
       drawRoundedRect(ctx, 2, -19, 16, 10, 2);
       ctx.fill();
+      // Windshield glare
+      ctx.fillStyle = 'rgba(186,230,253,0.35)';
+      ctx.fillRect(-18, -18, 6, 8);
+      ctx.fillRect(4, -18, 5, 8);
 
       // Headlight & Tail light
       ctx.fillStyle = '#fef08a';
@@ -1868,18 +2775,41 @@ export class PixelLibraryRenderer {
     timeSec: number,
     gameRoom: GameRoomId,
   ) {
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    // Dual-layer soft contact shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 18, 14, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 18, 17, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 17.5, 11.5, 4.8, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = p.id === 'p1' ? '#fbbf24' : '#38bdf8';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.ellipse(x, y + 17, 16, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 17, 15, 6.5, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     const isMasak = gameRoom === 'rumah_masak';
+    const isOutdoor = gameRoom === 'outdoor';
+
+    // Fishing rod & cast line while fishing in Outdoor
+    if (isOutdoor && p.activeTask?.type === 'FISH') {
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y - 4);
+      ctx.lineTo(x - 36, y - 26);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x - 36, y - 26);
+      ctx.lineTo(x - 42, y + 6);
+      ctx.stroke();
+    }
+
     drawDetailedCharacter(ctx, {
       x,
       y,
@@ -1888,12 +2818,14 @@ export class PixelLibraryRenderer {
       isMoving: p.isMoving,
       variant: p.characterId,
       scale: 1.12,
-      carryingBooks: p.carriedBooks.map((b) => ({color: SHELF_MAP[b.genre].color})),
+      carryingBooks: p.carriedBooks.map((b) => ({color: SHELF_MAP[b.genre]?.color ?? '#16a34a'})),
       asChef: isMasak,
+      asExplorer: isOutdoor,
       dishes: isMasak,
     });
 
-    const tagBg = p.id === 'p1' ? (isMasak ? '#7c2d12' : '#1e3a2f') : '#1e3a5f';
+    const tagBg =
+      p.id === 'p1' ? (isOutdoor ? '#2d5a27' : isMasak ? '#7c2d12' : '#1e3a2f') : '#1e3a5f';
     const tagText = `${p.id.toUpperCase()} · ${p.name}`;
     this.drawTagBox(ctx, x, y + 31, tagText, tagBg, '#fef3c7');
 

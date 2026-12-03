@@ -17,6 +17,7 @@ interface LibraryCanvasProps {
   onCustomerClick: (customerId?: string) => void;
   onMessClick: (messId: string) => void;
   onVisitorClick: (visitorId: string) => void;
+  onOutdoorNodeClick: (nodeId: string) => void;
   onAnalogMove: (vx: number, vy: number) => void;
   onInteractNearest: () => void;
 }
@@ -33,6 +34,7 @@ export function LibraryCanvas({
   onCustomerClick,
   onMessClick,
   onVisitorClick,
+  onOutdoorNodeClick,
   onAnalogMove,
   onInteractNearest,
 }: LibraryCanvasProps) {
@@ -158,6 +160,7 @@ export function LibraryCanvas({
     else if (hit.kind === 'customer') onCustomerClick(hit.id);
     else if (hit.kind === 'mess') onMessClick(hit.id);
     else if (hit.kind === 'shelf') onShelfClick(hit.id);
+    else if (hit.kind === 'outdoorNode') onOutdoorNodeClick(hit.id);
     else onFloorClick(hit.x, hit.y);
   };
 
