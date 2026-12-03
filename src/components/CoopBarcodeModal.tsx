@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import QRCode from 'qrcode';
 import {Camera, Check, Copy, Download, QrCode, Users, X} from 'lucide-react';
 import {CHARACTER_PROFILES, DIFFICULTY_CONFIG} from '../game/constants';
+import type {TransportMode} from '../game/multiplayerClient';
 import type {CharacterId, Difficulty, PlayerSlotId, RoomLobbyState} from '../game/types';
 import {CharacterPreview} from './CharacterPreview';
 
@@ -10,7 +11,8 @@ interface CoopBarcodeModalProps {
   lobby: RoomLobbyState | null;
   playerSlot: PlayerSlotId | null;
   wsConnected: boolean;
-  transportMode: 'websocket' | 'broadcast';
+  transportMode: TransportMode;
+  joiningRoomCode: string | null;
   errorMsg: string | null;
   preferredCharacter: CharacterId;
   preferredDifficulty: Difficulty;
@@ -99,6 +101,7 @@ export function CoopBarcodeModal({
   playerSlot,
   wsConnected,
   transportMode,
+  joiningRoomCode,
   errorMsg,
   preferredCharacter,
   preferredDifficulty,
@@ -127,6 +130,13 @@ export function CoopBarcodeModal({
       }
     }
   }, [open, scannerOpen]);
+
+  useEffect(() => {
+    if (joiningRoomCode && !lobby) {
+      setTab('join');
+      setJoinCode(joiningRoomCode);
+    }
+  }, [joiningRoomCode, lobby]);
 
   useEffect(() => {
     if (lobby && playerSlot === 'p2') {
@@ -339,6 +349,13 @@ export function CoopBarcodeModal({
         {/* Join / Scan Tab */}
         {!lobby && tab === 'join' && (
           <div className="bg-white border-2 border-stone-300 rounded-xl p-5 space-y-4">
+            {joiningRoomCode && !errorMsg && (
+              <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 text-sm font-semibold flex items-center justify-between gap-3">
+                <span>Menghubungkan ke ruangan {joiningRoomCode} lintas perangkat...</span>
+                <span className="inline-block w-4 h-4 rounded-full border-2 border-emerald-700 border-t-transparent animate-spin shrink-0" />
+              </div>
+            )}
+
             <div className="space-y-2">
               <label htmlFor="room-code-input" className="block text-xs font-bold text-stone-700">
                 Masukkan Kode Undangan (6 Karakter)
@@ -356,10 +373,10 @@ export function CoopBarcodeModal({
                 <button
                   type="button"
                   onClick={() => joinCode.trim() && onJoinRoom(joinCode)}
-                  disabled={!joinCode.trim()}
+                  disabled={!joinCode.trim() || Boolean(joiningRoomCode)}
                   className="px-5 py-2.5 rounded-lg bg-[#1e3a2f] disabled:bg-stone-400 text-white text-sm font-bold pixel-btn cursor-pointer whitespace-nowrap"
                 >
-                  Gabung
+                  {joiningRoomCode ? 'Menghubungkan...' : 'Gabung'}
                 </button>
               </div>
             </div>
@@ -435,21 +452,29 @@ export function CoopBarcodeModal({
                   </span>
                   <span
                     className={
-                      transportMode === 'websocket' && wsConnected
+                      (transportMode === 'websocket' || transportMode === 'webrtc') && wsConnected
                         ? 'text-emerald-700'
                         : 'text-amber-700'
                     }
                   >
                     {transportMode === 'websocket' && wsConnected
                       ? 'WebSocket Aktif'
-                      : 'Mode Tab Browser (Hosting Statis)'}
+                      : transportMode === 'webrtc' && wsConnected
+                        ? 'P2P Lintas Perangkat Aktif'
+                        : 'Mode Tab Browser Lokal'}
                   </span>
                 </div>
 
+                {transportMode === 'webrtc' && (
+                  <p className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-md px-2.5 py-1.5">
+                    Ruangan siap dipindai dari HP atau perangkat lain melalui koneksi P2P langsung.
+                  </p>
+                )}
+
                 {transportMode === 'broadcast' && (
                   <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-300 rounded-md px-2.5 py-1.5">
-                    Server WebSocket tidak aktif di hosting statis ini. Undangan Barcode tetap
-                    berfungsi untuk tab lain di browser yang sama.
+                    Jaringan P2P/WebSocket tidak terjangkau saat ini. Undangan aktif untuk tab
+                    berbeda di browser yang sama.
                   </p>
                 )}
 

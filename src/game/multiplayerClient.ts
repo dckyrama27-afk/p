@@ -1,3 +1,4 @@
+import {Peer, type DataConnection} from 'peerjs';
 import {LibraryGameEngine} from './engine';
 import type {
   CharacterId,
@@ -8,6 +9,8 @@ import type {
   RoomLobbyState,
 } from './types';
 
+export type TransportMode = 'websocket' | 'webrtc' | 'broadcast';
+
 export type ServerMessage =
   | {
       type: 'room:joined';
@@ -15,7 +18,7 @@ export type ServerMessage =
       playerId: PlayerSlotId;
       lobby: RoomLobbyState;
       snapshot: GameSnapshot;
-      transport: 'websocket' | 'broadcast';
+      transport: TransportMode;
     }
   | {type: 'lobby:update'; lobby: RoomLobbyState}
   | {type: 'state:sync'; snapshot: GameSnapshot}
@@ -33,8 +36,18 @@ export type PlayerActionPayload =
   | {kind: 'interactNearest'};
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PEER_PREFIX = 'rumah-buku-v1-';
 
-function generateLocalCode(): string {
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [
+    {urls: 'stun:stun.l.google.com:19302'},
+    {urls: 'stun:stun1.l.google.com:19302'},
+    {urls: 'stun:stun2.l.google.com:19302'},
+    {urls: 'stun:stun.cloudflare.com:3478'},
+  ],
+};
+
+function generateRoomCode(): string {
   let code = '';
   for (let i = 0; i < 6; i++) {
     code += ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)];
@@ -45,21 +58,25 @@ function generateLocalCode(): string {
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private onMessageCb: (msg: ServerMessage) => void;
-  private onStatusCb: (connected: boolean, transport: 'websocket' | 'broadcast') => void;
+  private onStatusCb: (connected: boolean, transport: TransportMode) => void;
   private pendingQueue: unknown[] = [];
   private wsAvailable: boolean | null = null;
 
-  // Fallback BroadcastChannel host/guest state (used on static hosts like Vercel where /ws is absent)
+  // Client-hosted P2P (WebRTC via PeerJS) + same-browser BroadcastChannel state
+  private peer: Peer | null = null;
+  private p2pConn: DataConnection | null = null;
   private bc: BroadcastChannel | null = null;
-  private bcRole: PlayerSlotId | null = null;
-  private bcLobby: RoomLobbyState | null = null;
-  private bcEngine: LibraryGameEngine | null = null;
-  private bcTickTimer: number | null = null;
-  private bcLastTick = 0;
+  private hostRole: PlayerSlotId | null = null;
+  private hostLobby: RoomLobbyState | null = null;
+  private hostEngine: LibraryGameEngine | null = null;
+  private hostTickTimer: number | null = null;
+  private hostLastTick = 0;
+  private activeTransport: TransportMode = 'websocket';
+  private joinAttemptId = 0;
 
   constructor(
     onMessage: (msg: ServerMessage) => void,
-    onStatus: (connected: boolean, transport: 'websocket' | 'broadcast') => void,
+    onStatus: (connected: boolean, transport: TransportMode) => void,
   ) {
     this.onMessageCb = onMessage;
     this.onStatusCb = onStatus;
@@ -72,9 +89,12 @@ export class MultiplayerClient {
     return `${protocol}//${window.location.host}/ws`;
   }
 
-  private tryConnectWs(timeoutMs = 1200): Promise<boolean> {
+  private tryConnectWs(timeoutMs = 1000): Promise<boolean> {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       return Promise.resolve(true);
+    }
+    if (this.wsAvailable === false) {
+      return Promise.resolve(false);
     }
 
     return new Promise((resolve) => {
@@ -92,18 +112,23 @@ export class MultiplayerClient {
 
         const timer = window.setTimeout(() => {
           if (!settled) {
+            ws.onopen = null;
+            ws.onmessage = null;
+            ws.onclose = null;
+            ws.onerror = null;
             try {
               ws.close();
             } catch {
               // ignore
             }
-            this.ws = null;
+            if (this.ws === ws) this.ws = null;
             done(false);
           }
         }, timeoutMs);
 
         ws.onopen = () => {
           window.clearTimeout(timer);
+          this.activeTransport = 'websocket';
           this.onStatusCb(true, 'websocket');
           while (this.pendingQueue.length > 0) {
             const msg = this.pendingQueue.shift();
@@ -128,9 +153,9 @@ export class MultiplayerClient {
         ws.onclose = () => {
           window.clearTimeout(timer);
           if (!settled) {
-            this.ws = null;
+            if (this.ws === ws) this.ws = null;
             done(false);
-          } else {
+          } else if (this.activeTransport === 'websocket') {
             this.onStatusCb(false, 'websocket');
           }
         };
@@ -138,7 +163,7 @@ export class MultiplayerClient {
         ws.onerror = () => {
           window.clearTimeout(timer);
           if (!settled) {
-            this.ws = null;
+            if (this.ws === ws) this.ws = null;
             done(false);
           }
         };
@@ -148,23 +173,43 @@ export class MultiplayerClient {
     });
   }
 
-  private cleanupBroadcast() {
-    if (this.bcTickTimer !== null) {
-      window.clearInterval(this.bcTickTimer);
-      this.bcTickTimer = null;
+  private cleanupHostedAndP2p() {
+    this.joinAttemptId += 1;
+    if (this.hostTickTimer !== null) {
+      window.clearInterval(this.hostTickTimer);
+      this.hostTickTimer = null;
+    }
+    if (this.p2pConn) {
+      try {
+        if (this.p2pConn.open) {
+          this.p2pConn.send({type: 'p2p:leave', playerId: this.hostRole});
+        }
+        this.p2pConn.close();
+      } catch {
+        // ignore
+      }
+      this.p2pConn = null;
+    }
+    if (this.peer) {
+      try {
+        this.peer.destroy();
+      } catch {
+        // ignore
+      }
+      this.peer = null;
     }
     if (this.bc) {
       try {
-        this.bc.postMessage({type: 'bc:leave', playerId: this.bcRole});
+        this.bc.postMessage({type: 'p2p:leave', playerId: this.hostRole});
         this.bc.close();
       } catch {
         // ignore
       }
       this.bc = null;
     }
-    this.bcRole = null;
-    this.bcLobby = null;
-    this.bcEngine = null;
+    this.hostRole = null;
+    this.hostLobby = null;
+    this.hostEngine = null;
   }
 
   public disconnect() {
@@ -179,9 +224,9 @@ export class MultiplayerClient {
       }
       this.ws = null;
     }
-    this.cleanupBroadcast();
+    this.cleanupHostedAndP2p();
     this.pendingQueue = [];
-    this.onStatusCb(false, 'websocket');
+    this.onStatusCb(false, this.activeTransport);
   }
 
   private sendWs(payload: unknown) {
@@ -192,16 +237,113 @@ export class MultiplayerClient {
     }
   }
 
+  private registerHostPeer(code: string, timeoutMs = 4500): Promise<boolean> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(ok);
+      };
+
+      const peer = new Peer(`${PEER_PREFIX}${code}`, {
+        config: RTC_CONFIG,
+        debug: 0,
+      });
+      this.peer = peer;
+
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          done(false);
+        }
+      }, timeoutMs);
+
+      peer.on('open', () => {
+        done(true);
+      });
+
+      peer.on('connection', (conn) => {
+        this.attachHostConnection(conn);
+      });
+
+      peer.on('error', (err) => {
+        const errType = (err as {type?: string})?.type;
+        if (!settled) {
+          if (errType === 'unavailable-id' || errType === 'network' || errType === 'server-error') {
+            done(false);
+          }
+        } else if (errType === 'disconnected') {
+          try {
+            peer.reconnect();
+          } catch {
+            // ignore
+          }
+        }
+      });
+    });
+  }
+
+  private attachHostConnection(conn: DataConnection) {
+    // Replace stale connection if a previous guest dropped
+    if (this.p2pConn && this.p2pConn !== conn) {
+      try {
+        this.p2pConn.close();
+      } catch {
+        // ignore
+      }
+    }
+    this.p2pConn = conn;
+
+    conn.on('data', (raw) => {
+      if (raw && typeof raw === 'object') {
+        this.handleHostInboundMsg(raw as Record<string, unknown>, conn);
+      }
+    });
+
+    conn.on('close', () => {
+      if (this.p2pConn === conn) {
+        this.p2pConn = null;
+        if (this.hostLobby) {
+          this.hostLobby.p2Connected = false;
+          const copy = {...this.hostLobby};
+          this.bc?.postMessage({type: 'lobby:update', lobby: copy});
+          this.onMessageCb({type: 'lobby:update', lobby: copy});
+        }
+      }
+    });
+
+    conn.on('error', () => {
+      if (this.p2pConn === conn && !conn.open) {
+        this.p2pConn = null;
+      }
+    });
+  }
+
   public async createRoom(difficulty: Difficulty, characterId: CharacterId) {
-    this.cleanupBroadcast();
-    const ok = await this.tryConnectWs(1200);
-    if (ok) {
+    this.cleanupHostedAndP2p();
+    const wsOk = await this.tryConnectWs(1000);
+    if (wsOk) {
       this.sendWs({type: 'room:create', difficulty, characterId});
       return;
     }
 
-    // Fallback for static deployments (e.g. Vercel): instant local/BroadcastChannel room so QR Barcode always works
-    const code = generateLocalCode();
+    // Try registering a cross-device WebRTC room on PeerJS (up to 2 tries on rare ID collision)
+    let code = generateRoomCode();
+    let p2pReady = await this.registerHostPeer(code, 4500);
+    if (!p2pReady) {
+      if (this.peer) {
+        try {
+          this.peer.destroy();
+        } catch {
+          // ignore
+        }
+        this.peer = null;
+      }
+      code = generateRoomCode();
+      p2pReady = await this.registerHostPeer(code, 3500);
+    }
+
     const p2Char: CharacterId = characterId === 'rama' ? 'nona' : 'rama';
     const engine = new LibraryGameEngine();
     engine.setDifficulty(difficulty);
@@ -216,190 +358,346 @@ export class MultiplayerClient {
       started: false,
     };
 
-    this.bcRole = 'p1';
-    this.bcEngine = engine;
-    this.bcLobby = lobby;
+    this.hostRole = 'p1';
+    this.hostEngine = engine;
+    this.hostLobby = lobby;
 
     if (typeof BroadcastChannel !== 'undefined') {
       const bc = new BroadcastChannel(`rumah_buku_room_${code}`);
       this.bc = bc;
-      bc.onmessage = (ev) => this.handleBroadcastHostMsg(ev.data);
+      bc.onmessage = (ev) => {
+        if (ev.data && typeof ev.data === 'object') {
+          this.handleHostInboundMsg(ev.data as Record<string, unknown>);
+        }
+      };
     }
 
-    this.onStatusCb(true, 'broadcast');
+    const mode: TransportMode = p2pReady ? 'webrtc' : 'broadcast';
+    this.activeTransport = mode;
+    this.onStatusCb(true, mode);
     this.onMessageCb({
       type: 'room:joined',
       roomCode: code,
       playerId: 'p1',
       lobby: {...lobby},
       snapshot: engine.getSnapshot(),
-      transport: 'broadcast',
+      transport: mode,
     });
   }
 
   public async joinRoom(roomCode: string, characterId: CharacterId) {
     const cleanCode = roomCode.trim().toUpperCase();
-    this.cleanupBroadcast();
-    const ok = await this.tryConnectWs(1200);
-    if (ok) {
+    this.cleanupHostedAndP2p();
+    const attemptId = ++this.joinAttemptId;
+
+    const wsOk = await this.tryConnectWs(1000);
+    if (attemptId !== this.joinAttemptId) return;
+    if (wsOk) {
       this.sendWs({type: 'room:join', roomCode: cleanCode, characterId});
       return;
     }
 
-    if (typeof BroadcastChannel === 'undefined') {
-      this.onMessageCb({
-        type: 'room:error',
-        message: 'Server WebSocket tidak tersedia di host ini.',
-      });
-      return;
-    }
-
-    this.bcRole = 'p2';
-    const bc = new BroadcastChannel(`rumah_buku_room_${cleanCode}`);
-    this.bc = bc;
+    this.hostRole = 'p2';
     let joined = false;
+    let settledError = false;
 
-    const timeout = window.setTimeout(() => {
-      if (!joined) {
-        this.cleanupBroadcast();
-        this.onMessageCb({
-          type: 'room:error',
-          message:
-            'Ruangan tidak ditemukan di tab browser ini (hosting statis Vercel tidak menjalankan server WebSocket lintas perangkat).',
-        });
-      }
-    }, 1500);
-
-    bc.onmessage = (ev) => {
-      const msg = ev.data as ServerMessage;
+    const finishSuccess = (msg: ServerMessage, mode: TransportMode) => {
+      if (joined || attemptId !== this.joinAttemptId) return;
+      joined = true;
+      window.clearTimeout(overallTimeout);
       if (msg.type === 'room:joined') {
-        joined = true;
-        window.clearTimeout(timeout);
-        this.bcLobby = msg.lobby;
-        this.onStatusCb(true, 'broadcast');
-        this.onMessageCb({...msg, transport: 'broadcast'});
-      } else if (msg.type === 'lobby:update' || msg.type === 'state:sync') {
-        this.onMessageCb(msg);
+        this.hostLobby = msg.lobby;
+        this.activeTransport = mode;
+        this.onStatusCb(true, mode);
+        this.onMessageCb({...msg, transport: mode});
       }
     };
 
-    bc.postMessage({type: 'bc:join', characterId});
+    const failJoin = (message: string) => {
+      if (joined || settledError || attemptId !== this.joinAttemptId) return;
+      settledError = true;
+      window.clearTimeout(overallTimeout);
+      this.cleanupHostedAndP2p();
+      this.onMessageCb({type: 'room:error', message});
+    };
+
+    const overallTimeout = window.setTimeout(() => {
+      if (!joined && attemptId === this.joinAttemptId) {
+        failJoin(
+          `Ruangan ${cleanCode} tidak ditemukan atau waktu koneksi habis. Pastikan perangkat Host sedang membuka lobi/permainan.`,
+        );
+      }
+    }, 11000);
+
+    // Same-browser fast path via BroadcastChannel
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel(`rumah_buku_room_${cleanCode}`);
+      this.bc = bc;
+      bc.onmessage = (ev) => {
+        if (attemptId !== this.joinAttemptId) return;
+        const msg = ev.data as ServerMessage;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'room:joined') {
+          // Prefer BroadcastChannel if host is in another tab of same browser
+          if (this.peer) {
+            try {
+              this.peer.destroy();
+            } catch {
+              // ignore
+            }
+            this.peer = null;
+          }
+          this.p2pConn = null;
+          finishSuccess(msg, 'broadcast');
+        } else if (msg.type === 'lobby:update' || msg.type === 'state:sync') {
+          this.onMessageCb(msg);
+        }
+      };
+      bc.postMessage({type: 'p2p:join', characterId});
+    }
+
+    // Cross-device P2P WebRTC path via PeerJS
+    const peer = new Peer({
+      config: RTC_CONFIG,
+      debug: 0,
+    });
+    this.peer = peer;
+
+    let retriesLeft = 2;
+    const targetPeerId = `${PEER_PREFIX}${cleanCode}`;
+
+    const openDataConnection = () => {
+      if (joined || attemptId !== this.joinAttemptId || peer.destroyed) return;
+      const conn = peer.connect(targetPeerId, {
+        reliable: true,
+        serialization: 'json',
+      });
+      this.p2pConn = conn;
+
+      conn.on('open', () => {
+        if (attemptId !== this.joinAttemptId) return;
+        conn.send({type: 'p2p:join', characterId});
+      });
+
+      conn.on('data', (raw) => {
+        if (attemptId !== this.joinAttemptId) return;
+        const msg = raw as ServerMessage;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'room:joined') {
+          if (this.bc) {
+            try {
+              this.bc.close();
+            } catch {
+              // ignore
+            }
+            this.bc = null;
+          }
+          finishSuccess(msg, 'webrtc');
+        } else if (msg.type === 'lobby:update' || msg.type === 'state:sync' || msg.type === 'room:error') {
+          this.onMessageCb(msg);
+        }
+      });
+
+      conn.on('close', () => {
+        if (joined && this.activeTransport === 'webrtc' && attemptId === this.joinAttemptId) {
+          this.onStatusCb(false, 'webrtc');
+        }
+      });
+    };
+
+    peer.on('open', () => {
+      openDataConnection();
+    });
+
+    peer.on('error', (err) => {
+      if (attemptId !== this.joinAttemptId || joined) return;
+      const errType = (err as {type?: string})?.type;
+      if (errType === 'peer-unavailable') {
+        if (retriesLeft > 0) {
+          retriesLeft -= 1;
+          window.setTimeout(openDataConnection, 1100);
+        } else {
+          failJoin(
+            `Ruangan ${cleanCode} tidak ditemukan. Pastikan perangkat Host sudah menampilkan barcode dan masih aktif.`,
+          );
+        }
+      } else if (errType === 'network' || errType === 'server-error') {
+        failJoin('Gagal terhubung ke jaringan P2P. Periksa koneksi internet kedua perangkat.');
+      }
+    });
   }
 
-  private handleBroadcastHostMsg(msg: Record<string, unknown>) {
-    if (!this.bcEngine || !this.bcLobby || !this.bc) return;
+  private sendToGuest(msg: ServerMessage) {
+    const copy = msg;
+    if (this.p2pConn && this.p2pConn.open) {
+      const dc = (this.p2pConn as unknown as {dataChannel?: RTCDataChannel}).dataChannel;
+      if (msg.type !== 'state:sync' || !dc || dc.bufferedAmount < 65536) {
+        try {
+          this.p2pConn.send(copy);
+        } catch {
+          // ignore transient send failure
+        }
+      }
+    }
+    if (this.bc) {
+      try {
+        this.bc.postMessage(copy);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private handleHostInboundMsg(msg: Record<string, unknown>, viaConn?: DataConnection) {
+    if (!this.hostEngine || !this.hostLobby) return;
     const type = String(msg?.type || '');
 
-    if (type === 'bc:join') {
-      const reqChar = msg.characterId === 'rama' || msg.characterId === 'nona' ? msg.characterId : 'nona';
-      this.bcLobby.p2Connected = true;
-      this.bcLobby.p2Character =
-        reqChar !== this.bcLobby.p1Character
+    if (type === 'p2p:join') {
+      const reqChar =
+        msg.characterId === 'rama' || msg.characterId === 'nona' ? msg.characterId : 'nona';
+      this.hostLobby.p2Connected = true;
+      this.hostLobby.p2Character =
+        reqChar !== this.hostLobby.p1Character
           ? reqChar
-          : this.bcLobby.p1Character === 'rama'
+          : this.hostLobby.p1Character === 'rama'
             ? 'nona'
             : 'rama';
-      this.bc.postMessage({
+
+      const joinedPayload: ServerMessage = {
         type: 'room:joined',
-        roomCode: this.bcLobby.roomCode,
+        roomCode: this.hostLobby.roomCode,
         playerId: 'p2',
-        lobby: {...this.bcLobby},
-        snapshot: this.bcEngine.getSnapshot(),
-        transport: 'broadcast',
-      });
-      this.onMessageCb({type: 'lobby:update', lobby: {...this.bcLobby}});
+        lobby: {...this.hostLobby},
+        snapshot: this.hostEngine.getSnapshot(),
+        transport: viaConn ? 'webrtc' : 'broadcast',
+      };
+
+      if (viaConn && viaConn.open) {
+        viaConn.send(joinedPayload);
+      } else {
+        this.bc?.postMessage(joinedPayload);
+      }
+
+      const lobbyUpdate: ServerMessage = {type: 'lobby:update', lobby: {...this.hostLobby}};
+      this.bc?.postMessage(lobbyUpdate);
+      this.onMessageCb(lobbyUpdate);
       return;
     }
 
-    if (type === 'bc:leave') {
-      this.bcLobby.p2Connected = false;
-      this.onMessageCb({type: 'lobby:update', lobby: {...this.bcLobby}});
+    if (type === 'p2p:leave') {
+      this.hostLobby.p2Connected = false;
+      const lobbyUpdate: ServerMessage = {type: 'lobby:update', lobby: {...this.hostLobby}};
+      this.bc?.postMessage(lobbyUpdate);
+      this.onMessageCb(lobbyUpdate);
       return;
     }
 
     if (type === 'lobby:config') {
       if (msg.characterId === 'rama' || msg.characterId === 'nona') {
-        this.bcLobby.p2Character = msg.characterId;
+        this.hostLobby.p2Character = msg.characterId;
       }
-      this.bc.postMessage({type: 'lobby:update', lobby: {...this.bcLobby}});
-      this.onMessageCb({type: 'lobby:update', lobby: {...this.bcLobby}});
+      const lobbyUpdate: ServerMessage = {type: 'lobby:update', lobby: {...this.hostLobby}};
+      this.sendToGuest(lobbyUpdate);
+      this.onMessageCb(lobbyUpdate);
       return;
     }
 
     if (type === 'game:start') {
-      this.startBroadcastGame();
+      this.startHostedGame();
       return;
     }
     if (type === 'game:pause') {
-      this.bcEngine.togglePause();
-      this.syncBroadcastState();
+      this.hostEngine.togglePause();
+      this.syncHostedState();
       return;
     }
     if (type === 'game:nextShift') {
-      this.bcEngine.startNextShift();
-      this.syncBroadcastState();
+      this.hostEngine.startNextShift();
+      this.syncHostedState();
       return;
     }
     if (type === 'game:restart') {
-      this.startBroadcastGame();
+      this.startHostedGame();
       return;
     }
     if (type === 'player:input') {
-      this.applyLocalEngineInput('p2', msg.action as PlayerActionPayload);
-      this.syncBroadcastState();
+      const action = msg.action as PlayerActionPayload;
+      this.applyLocalEngineInput('p2', action);
+      if (action?.kind !== 'analogMove' && action?.kind !== 'keyState') {
+        this.syncHostedState();
+      }
     }
   }
 
-  private startBroadcastGame() {
-    if (!this.bcEngine || !this.bcLobby) return;
-    this.bcLobby.started = true;
-    this.bcEngine.startNewGame({
-      difficulty: this.bcLobby.difficulty,
+  private startHostedGame() {
+    if (!this.hostEngine || !this.hostLobby) return;
+    this.hostLobby.started = true;
+    this.hostEngine.startNewGame({
+      difficulty: this.hostLobby.difficulty,
       mode: 'online_coop',
-      p1Character: this.bcLobby.p1Character,
-      p2Character: this.bcLobby.p2Character,
+      p1Character: this.hostLobby.p1Character,
+      p2Character: this.hostLobby.p2Character,
     });
-    if (this.bcTickTimer !== null) window.clearInterval(this.bcTickTimer);
-    this.bcLastTick = performance.now();
-    this.bcTickTimer = window.setInterval(() => {
-      if (!this.bcEngine) return;
+    if (this.hostTickTimer !== null) window.clearInterval(this.hostTickTimer);
+    this.hostLastTick = performance.now();
+    this.hostTickTimer = window.setInterval(() => {
+      if (!this.hostEngine) return;
       const now = performance.now();
-      const dt = (now - this.bcLastTick) / 1000;
-      this.bcLastTick = now;
-      if (this.bcEngine.getSnapshot().phase === 'PLAYING') {
-        this.bcEngine.tick(dt);
-        this.syncBroadcastState();
+      const dt = (now - this.hostLastTick) / 1000;
+      this.hostLastTick = now;
+      if (this.hostEngine.getSnapshot().phase === 'PLAYING') {
+        this.hostEngine.tick(dt);
+        this.syncHostedState();
       }
     }, 33);
-    const lobbyCopy = {...this.bcLobby};
-    this.bc?.postMessage({type: 'lobby:update', lobby: lobbyCopy});
-    this.onMessageCb({type: 'lobby:update', lobby: lobbyCopy});
-    this.syncBroadcastState();
+
+    const lobbyUpdate: ServerMessage = {type: 'lobby:update', lobby: {...this.hostLobby}};
+    this.sendToGuest(lobbyUpdate);
+    this.onMessageCb(lobbyUpdate);
+    this.syncHostedState();
   }
 
-  private syncBroadcastState() {
-    if (!this.bcEngine) return;
-    const snap = this.bcEngine.getSnapshot();
-    this.bc?.postMessage({type: 'state:sync', snapshot: snap});
-    this.onMessageCb({type: 'state:sync', snapshot: snap});
+  private syncHostedState() {
+    if (!this.hostEngine) return;
+    const syncMsg: ServerMessage = {type: 'state:sync', snapshot: this.hostEngine.getSnapshot()};
+    this.sendToGuest(syncMsg);
+    this.onMessageCb(syncMsg);
+  }
+
+  private sendGuestAction(payload: Record<string, unknown>) {
+    if (this.p2pConn && this.p2pConn.open) {
+      try {
+        this.p2pConn.send(payload);
+      } catch {
+        // ignore
+      }
+    }
+    if (this.bc) {
+      try {
+        this.bc.postMessage(payload);
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private applyLocalEngineInput(playerId: PlayerSlotId, action: PlayerActionPayload) {
-    if (!this.bcEngine || !action) return;
-    if (action.kind === 'floorClick') this.bcEngine.handleFloorClick(playerId, action.x, action.y);
-    else if (action.kind === 'shelfClick') this.bcEngine.handleShelfClick(playerId, action.shelfId);
+    if (!this.hostEngine || !action) return;
+    if (action.kind === 'floorClick') this.hostEngine.handleFloorClick(playerId, action.x, action.y);
+    else if (action.kind === 'shelfClick')
+      this.hostEngine.handleShelfClick(playerId, action.shelfId);
     else if (action.kind === 'customerClick')
-      this.bcEngine.handleCounterOrCustomerClick(playerId, action.customerId);
-    else if (action.kind === 'messClick') this.bcEngine.handleMessClick(playerId, action.messId);
+      this.hostEngine.handleCounterOrCustomerClick(playerId, action.customerId);
+    else if (action.kind === 'messClick') this.hostEngine.handleMessClick(playerId, action.messId);
     else if (action.kind === 'visitorClick')
-      this.bcEngine.handleVisitorClick(playerId, action.visitorId);
-    else if (action.kind === 'dropBook') this.bcEngine.dropCarriedBook(playerId, action.bookId);
+      this.hostEngine.handleVisitorClick(playerId, action.visitorId);
+    else if (action.kind === 'dropBook') this.hostEngine.dropCarriedBook(playerId, action.bookId);
     else if (action.kind === 'keyState')
-      this.bcEngine.setKeyState(playerId, action.key, action.isDown);
+      this.hostEngine.setKeyState(playerId, action.key, action.isDown);
     else if (action.kind === 'analogMove')
-      this.bcEngine.setAnalogMove(playerId, action.vx, action.vy);
+      this.hostEngine.setAnalogMove(playerId, action.vx, action.vy);
     else if (action.kind === 'interactNearest')
-      this.bcEngine.triggerNearestInteraction(playerId);
+      this.hostEngine.triggerNearestInteraction(playerId);
   }
 
   public updateLobbyConfig(config: {difficulty?: Difficulty; characterId?: CharacterId}) {
@@ -407,73 +705,75 @@ export class MultiplayerClient {
       this.sendWs({type: 'lobby:config', ...config});
       return;
     }
-    if (this.bcRole === 'p1' && this.bcLobby && this.bcEngine) {
+    if (this.hostRole === 'p1' && this.hostLobby && this.hostEngine) {
       if (config.difficulty) {
-        this.bcLobby.difficulty = config.difficulty;
-        this.bcEngine.setDifficulty(config.difficulty);
+        this.hostLobby.difficulty = config.difficulty;
+        this.hostEngine.setDifficulty(config.difficulty);
       }
       if (config.characterId) {
-        this.bcLobby.p1Character = config.characterId;
-        this.bcLobby.p2Character = config.characterId === 'rama' ? 'nona' : 'rama';
+        this.hostLobby.p1Character = config.characterId;
+        this.hostLobby.p2Character = config.characterId === 'rama' ? 'nona' : 'rama';
       }
-      const copy = {...this.bcLobby};
-      this.bc?.postMessage({type: 'lobby:update', lobby: copy});
-      this.onMessageCb({type: 'lobby:update', lobby: copy});
-    } else if (this.bcRole === 'p2') {
-      this.bc?.postMessage({type: 'lobby:config', ...config});
+      const lobbyUpdate: ServerMessage = {type: 'lobby:update', lobby: {...this.hostLobby}};
+      this.sendToGuest(lobbyUpdate);
+      this.onMessageCb(lobbyUpdate);
+    } else if (this.hostRole === 'p2') {
+      this.sendGuestAction({type: 'lobby:config', ...config});
     }
   }
 
   public startGame() {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'game:start'});
-    } else if (this.bcRole === 'p1') {
-      this.startBroadcastGame();
-    } else {
-      this.bc?.postMessage({type: 'game:start'});
+    } else if (this.hostRole === 'p1') {
+      this.startHostedGame();
+    } else if (this.hostRole === 'p2') {
+      this.sendGuestAction({type: 'game:start'});
     }
   }
 
   public togglePause() {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'game:pause'});
-    } else if (this.bcRole === 'p1' && this.bcEngine) {
-      this.bcEngine.togglePause();
-      this.syncBroadcastState();
-    } else {
-      this.bc?.postMessage({type: 'game:pause'});
+    } else if (this.hostRole === 'p1' && this.hostEngine) {
+      this.hostEngine.togglePause();
+      this.syncHostedState();
+    } else if (this.hostRole === 'p2') {
+      this.sendGuestAction({type: 'game:pause'});
     }
   }
 
   public nextShift() {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'game:nextShift'});
-    } else if (this.bcRole === 'p1' && this.bcEngine) {
-      this.bcEngine.startNextShift();
-      this.syncBroadcastState();
-    } else {
-      this.bc?.postMessage({type: 'game:nextShift'});
+    } else if (this.hostRole === 'p1' && this.hostEngine) {
+      this.hostEngine.startNextShift();
+      this.syncHostedState();
+    } else if (this.hostRole === 'p2') {
+      this.sendGuestAction({type: 'game:nextShift'});
     }
   }
 
   public restartGame() {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'game:restart'});
-    } else if (this.bcRole === 'p1') {
-      this.startBroadcastGame();
-    } else {
-      this.bc?.postMessage({type: 'game:restart'});
+    } else if (this.hostRole === 'p1') {
+      this.startHostedGame();
+    } else if (this.hostRole === 'p2') {
+      this.sendGuestAction({type: 'game:restart'});
     }
   }
 
   public sendInput(action: PlayerActionPayload) {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'player:input', action});
-    } else if (this.bcRole === 'p1' && this.bcEngine) {
+    } else if (this.hostRole === 'p1' && this.hostEngine) {
       this.applyLocalEngineInput('p1', action);
-      this.syncBroadcastState();
-    } else if (this.bcRole === 'p2') {
-      this.bc?.postMessage({type: 'player:input', action});
+      if (action.kind !== 'analogMove' && action.kind !== 'keyState') {
+        this.syncHostedState();
+      }
+    } else if (this.hostRole === 'p2') {
+      this.sendGuestAction({type: 'player:input', action});
     }
   }
 }

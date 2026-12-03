@@ -6,7 +6,7 @@ import {LibraryCanvas} from './components/LibraryCanvas';
 import {SettingsModal} from './components/SettingsModal';
 import {TitleScreen} from './components/TitleScreen';
 import {LibraryGameEngine} from './game/engine';
-import {MultiplayerClient, type ServerMessage} from './game/multiplayerClient';
+import {MultiplayerClient, type ServerMessage, type TransportMode} from './game/multiplayerClient';
 import {soundFX} from './game/sound';
 import type {
   CharacterId,
@@ -92,7 +92,8 @@ export default function App() {
   const [lobby, setLobby] = useState<RoomLobbyState | null>(null);
   const [mySlot, setMySlot] = useState<PlayerSlotId>('p1');
   const [wsConnected, setWsConnected] = useState(false);
-  const [transportMode, setTransportMode] = useState<'websocket' | 'broadcast'>('websocket');
+  const [transportMode, setTransportMode] = useState<TransportMode>('websocket');
+  const [joiningRoomCode, setJoiningRoomCode] = useState<string | null>(null);
   const [coopError, setCoopError] = useState<string | null>(null);
   const mpRef = useRef<MultiplayerClient | null>(null);
   const lastPhaseRef = useRef(snapshotRef.current.phase);
@@ -114,6 +115,7 @@ export default function App() {
     const handleServerMsg = (msg: ServerMessage) => {
       if (msg.type === 'room:joined') {
         setCoopError(null);
+        setJoiningRoomCode(null);
         setLobby(msg.lobby);
         setMySlot(msg.playerId);
         setTransportMode(msg.transport);
@@ -139,6 +141,7 @@ export default function App() {
           setHudSnapshot(msg.snapshot);
         }
       } else if (msg.type === 'room:error') {
+        setJoiningRoomCode(null);
         setCoopError(msg.message);
       }
     };
@@ -152,8 +155,10 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const roomFromUrl = params.get('room');
     if (roomFromUrl && roomFromUrl.trim().length >= 4) {
+      const clean = roomFromUrl.trim().toUpperCase();
       setCoopModalOpen(true);
-      client.joinRoom(roomFromUrl, 'nona');
+      setJoiningRoomCode(clean);
+      client.joinRoom(clean, 'nona');
       window.history.replaceState({}, '', window.location.pathname);
     }
 
@@ -541,15 +546,18 @@ export default function App() {
         playerSlot={mySlot}
         wsConnected={wsConnected}
         transportMode={transportMode}
+        joiningRoomCode={joiningRoomCode}
         errorMsg={coopError}
         preferredCharacter={settings.preferredCharacter}
         preferredDifficulty={hudSnapshot.difficulty}
         onCreateRoom={() => {
           setCoopError(null);
+          setJoiningRoomCode(null);
           return mpRef.current?.createRoom(hudSnapshot.difficulty, settings.preferredCharacter);
         }}
         onJoinRoom={(code) => {
           setCoopError(null);
+          setJoiningRoomCode(code.trim().toUpperCase());
           return mpRef.current?.joinRoom(code, settings.preferredCharacter);
         }}
         onUpdateLobbyConfig={(cfg) => mpRef.current?.updateLobbyConfig(cfg)}
@@ -559,10 +567,11 @@ export default function App() {
         }}
         onClose={() => {
           setCoopModalOpen(false);
-          if (lobby && !lobby.started) {
+          if ((lobby && !lobby.started) || joiningRoomCode) {
             mpRef.current?.disconnect();
             setLobby(null);
           }
+          setJoiningRoomCode(null);
         }}
       />
     </>
