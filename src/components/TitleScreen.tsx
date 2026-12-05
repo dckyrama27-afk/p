@@ -5,22 +5,31 @@ import {
   Car,
   Compass,
   DoorOpen,
-  Fish,
   Flame,
   Gamepad2,
+  Gauge,
   Hammer,
   QrCode,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Swords,
+  Tent,
   Trees,
+  Truck,
   User,
   Users,
   UtensilsCrossed,
   VolumeX,
+  Bike,
 } from 'lucide-react';
-import {CHARACTER_PROFILES, DIFFICULTY_CONFIG, ROOM_PROFILES} from '../game/constants';
-import type {CharacterId, Difficulty, GameRoomId} from '../game/types';
+import {
+  CHARACTER_PROFILES,
+  DIFFICULTY_CONFIG,
+  LONG_ROAD_VEHICLES,
+  ROOM_PROFILES,
+} from '../game/constants';
+import type {CharacterId, Difficulty, GameRoomId, LongRoadVehicleKind} from '../game/types';
 import {CharacterPreview} from './CharacterPreview';
 
 interface TitleScreenProps {
@@ -28,9 +37,11 @@ interface TitleScreenProps {
   difficulty: Difficulty;
   highScore: number;
   preferredCharacter: CharacterId;
+  selectedVehicle: LongRoadVehicleKind;
   onSelectRoom: (r: GameRoomId) => void;
   onSelectDifficulty: (d: Difficulty) => void;
   onSelectCharacter: (c: CharacterId) => void;
+  onSelectVehicle: (v: LongRoadVehicleKind) => void;
   onStartSolo: () => void;
   onStartLocalCoop: () => void;
   onOpenCoopBarcode: () => void;
@@ -95,28 +106,54 @@ const TASKS_BY_ROOM: Record<
   ],
   outdoor: [
     {
-      icon: Fish,
-      title: 'Memancing di Danau',
+      icon: Car,
+      title: 'Map Luas & Mobil Jelajah',
       description:
-        'Berjalan ke dermaga kayu atau tepi danau barat untuk memancing ikan segar bersama Rama & Nona.',
+        'Jelajahi hutan pinus lebat, danau luas, tambang besi, hingga jalan lingkar dengan mobil ekspedisi.',
     },
     {
-      icon: Compass,
-      title: 'Berburu di Hutan',
+      icon: Swords,
+      title: 'Bertahan Serangan Zombie',
       description:
-        'Lacak rusa, kelinci, dan bebek liar yang berkeliaran di padang rumput dan hutan pinus.',
-    },
-    {
-      icon: Flame,
-      title: 'Memasak Api Unggun',
-      description:
-        'Olah hasil pancingan, buruan, dan herba di atas api unggun hangat lalu sajikan di meja piknik.',
+        'Siang-malam dan cuaca berganti otomatis. Hadapi gelombang zombie yang mengincar kemah dan pemain.',
     },
     {
       icon: Hammer,
-      title: 'Bushcrafting Kemah',
+      title: 'Crafting Senjata 3×3',
       description:
-        'Kumpulkan kayu, batu sungai, dan herba untuk membangun tenda liburan, perapian Lv.2, dermaga bambu, dan lentera.',
+        'Kumpulkan kayu, batu, besi, dan serat tali lalu rakit pentungan, tombak, kapak, pedang, atau busur.',
+    },
+    {
+      icon: Tent,
+      title: 'Base Tenda & Api Unggun',
+      description:
+        'Masuki tenda sebagai Base untuk memulihkan HP, memperkuat pertahanan, dan memasak hasil buruan.',
+    },
+  ],
+  long_road: [
+    {
+      icon: Compass,
+      title: 'Start Depan Rumah',
+      description:
+        'Perjalanan dimulai langsung dari pelataran depan rumah sebelum meluncur mulus ke jalan raya terbuka.',
+    },
+    {
+      icon: Car,
+      title: 'Mobil, Motor & Truck',
+      description:
+        'Pilih kendaraan jalan-jalan favoritmu dengan kecepatan puncak, kelincahan selip, dan daya nitro unik.',
+    },
+    {
+      icon: Gauge,
+      title: 'POV Luar Ala Most Wanted',
+      description:
+        'Rasakan kamera kejaran dari belakang kendaraan dengan efek kecepatan tinggi, nitro, dan salip nyaris.',
+    },
+    {
+      icon: Flame,
+      title: 'Trek & Cuaca Otomatis',
+      description:
+        'Lintasan dan tikungan terbentuk otomatis melintasi hutan, pesisir, jembatan senja, hingga tol malam.',
     },
   ],
 };
@@ -126,9 +163,11 @@ export function TitleScreen({
   difficulty,
   highScore,
   preferredCharacter,
+  selectedVehicle,
   onSelectRoom,
   onSelectDifficulty,
   onSelectCharacter,
+  onSelectVehicle,
   onStartSolo,
   onStartLocalCoop,
   onOpenCoopBarcode,
@@ -199,8 +238,8 @@ export function TitleScreen({
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
-            {(['rumah_buku', 'rumah_masak', 'outdoor'] as GameRoomId[]).map((roomId) => {
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5">
+            {(['rumah_buku', 'rumah_masak', 'outdoor', 'long_road'] as GameRoomId[]).map((roomId) => {
               const room = ROOM_PROFILES[roomId];
               const isSelected = selectedRoom === roomId;
               const RoomIcon =
@@ -208,7 +247,9 @@ export function TitleScreen({
                   ? UtensilsCrossed
                   : roomId === 'outdoor'
                     ? Trees
-                    : BookOpen;
+                    : roomId === 'long_road'
+                      ? Gauge
+                      : BookOpen;
               return (
                 <button
                   key={roomId}
@@ -227,7 +268,7 @@ export function TitleScreen({
                   >
                     <RoomIcon className="w-5 h-5" />
                   </div>
-                  <span className="font-display text-sm sm:text-xl font-bold text-[#1c1917] leading-tight text-center sm:text-left truncate">
+                  <span className="font-display text-sm sm:text-lg font-bold text-[#1c1917] leading-tight text-center sm:text-left truncate">
                     {room.name}
                   </span>
                 </button>
@@ -323,6 +364,41 @@ export function TitleScreen({
                 </p>
               </div>
             </div>
+
+            {selectedRoom === 'long_road' && (
+              <div className="bg-[#faf5ea] pixel-panel rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-stone-700">
+                    Pilih Kendaraan Long Road
+                  </span>
+                  <span className="text-[11px] font-mono text-stone-600">
+                    {LONG_ROAD_VEHICLES[selectedVehicle].subtitle}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['mobil', 'motor', 'truck'] as LongRoadVehicleKind[]).map((vk) => {
+                    const spec = LONG_ROAD_VEHICLES[vk];
+                    const active = selectedVehicle === vk;
+                    const VehicleIcon = vk === 'motor' ? Bike : vk === 'truck' ? Truck : Car;
+                    return (
+                      <button
+                        key={vk}
+                        type="button"
+                        onClick={() => onSelectVehicle(vk)}
+                        className={`p-2.5 rounded-lg border-2 flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                          active
+                            ? 'bg-[#1c1917] text-amber-300 border-[#1c120d] shadow-xs'
+                            : 'bg-white text-stone-800 border-stone-300 hover:border-stone-500'
+                        }`}
+                      >
+                        <VehicleIcon className="w-4 h-4 shrink-0" />
+                        <span className="font-display text-sm font-bold">{spec.name.split(' ')[0]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* 3 Play Mode Actions */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">

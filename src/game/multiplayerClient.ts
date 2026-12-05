@@ -8,8 +8,10 @@ import type {
   GameRoomId,
   GameSnapshot,
   GenreId,
+  LongRoadVehicleKind,
   PlayerSlotId,
   RoomLobbyState,
+  WeaponId,
 } from './types';
 
 export type TransportMode = 'websocket' | 'webrtc' | 'broadcast';
@@ -39,7 +41,14 @@ export type PlayerActionPayload =
   | {kind: 'dropBook'; bookId: string}
   | {kind: 'keyState'; key: string; isDown: boolean}
   | {kind: 'analogMove'; vx: number; vy: number}
-  | {kind: 'interactNearest'};
+  | {kind: 'interactNearest'}
+  | {kind: 'craftWeapon'; weaponId: WeaponId}
+  | {kind: 'equipWeapon'; weaponId: WeaponId}
+  | {kind: 'toggleBase'; enter?: boolean}
+  | {kind: 'restBase'}
+  | {kind: 'repairBase'}
+  | {kind: 'toggleCar'}
+  | {kind: 'setVehicle'; vehicle: LongRoadVehicleKind};
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_PREFIX = 'rumah-buku-v1-';
@@ -332,11 +341,12 @@ export class MultiplayerClient {
     difficulty: Difficulty,
     characterId: CharacterId,
     gameRoom: GameRoomId = 'rumah_buku',
+    longRoadVehicle: LongRoadVehicleKind = 'mobil',
   ) {
     this.cleanupHostedAndP2p();
     const wsOk = await this.tryConnectWs(1000);
     if (wsOk) {
-      this.sendWs({type: 'room:create', difficulty, characterId, gameRoom});
+      this.sendWs({type: 'room:create', difficulty, characterId, gameRoom, longRoadVehicle});
       return;
     }
 
@@ -360,11 +370,13 @@ export class MultiplayerClient {
     const engine = new LibraryGameEngine();
     engine.setGameRoom(gameRoom);
     engine.setDifficulty(difficulty);
+    engine.setLongRoadVehicle(longRoadVehicle);
 
     const lobby: RoomLobbyState = {
       roomCode: code,
       gameRoom,
       difficulty,
+      longRoadVehicle,
       p1Connected: true,
       p2Connected: false,
       p1Character: characterId,
@@ -618,6 +630,10 @@ export class MultiplayerClient {
       if (msg.characterId === 'rama' || msg.characterId === 'nona') {
         this.hostLobby.p2Character = msg.characterId;
       }
+      if (msg.longRoadVehicle === 'mobil' || msg.longRoadVehicle === 'motor' || msg.longRoadVehicle === 'truck') {
+        this.hostLobby.longRoadVehicle = msg.longRoadVehicle;
+        this.hostEngine.setLongRoadVehicle(msg.longRoadVehicle);
+      }
       const lobbyUpdate: ServerMessage = {type: 'lobby:update', lobby: {...this.hostLobby}};
       this.sendToGuest(lobbyUpdate);
       this.onMessageCb(lobbyUpdate);
@@ -693,6 +709,7 @@ export class MultiplayerClient {
       mode: 'online_coop',
       p1Character: this.hostLobby.p1Character,
       p2Character: this.hostLobby.p2Character,
+      longRoadVehicle: this.hostLobby.longRoadVehicle ?? 'mobil',
     });
     if (this.hostTickTimer !== null) window.clearInterval(this.hostTickTimer);
     this.hostLastTick = performance.now();
@@ -756,12 +773,27 @@ export class MultiplayerClient {
       this.hostEngine.setAnalogMove(playerId, action.vx, action.vy);
     else if (action.kind === 'interactNearest')
       this.hostEngine.triggerNearestInteraction(playerId);
+    else if (action.kind === 'craftWeapon')
+      this.hostEngine.craftWeapon(playerId, action.weaponId);
+    else if (action.kind === 'equipWeapon')
+      this.hostEngine.equipWeapon(playerId, action.weaponId);
+    else if (action.kind === 'toggleBase')
+      this.hostEngine.toggleEnterBase(playerId, action.enter);
+    else if (action.kind === 'restBase')
+      this.hostEngine.restInBase(playerId);
+    else if (action.kind === 'repairBase')
+      this.hostEngine.repairBase(playerId);
+    else if (action.kind === 'toggleCar')
+      this.hostEngine.toggleOutdoorCar(playerId);
+    else if (action.kind === 'setVehicle')
+      this.hostEngine.setLongRoadVehicle(action.vehicle);
   }
 
   public updateLobbyConfig(config: {
     gameRoom?: GameRoomId;
     difficulty?: Difficulty;
     characterId?: CharacterId;
+    longRoadVehicle?: LongRoadVehicleKind;
   }) {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'lobby:config', ...config});
@@ -775,6 +807,10 @@ export class MultiplayerClient {
       if (config.difficulty) {
         this.hostLobby.difficulty = config.difficulty;
         this.hostEngine.setDifficulty(config.difficulty);
+      }
+      if (config.longRoadVehicle) {
+        this.hostLobby.longRoadVehicle = config.longRoadVehicle;
+        this.hostEngine.setLongRoadVehicle(config.longRoadVehicle);
       }
       if (config.characterId) {
         this.hostLobby.p1Character = config.characterId;

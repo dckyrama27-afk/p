@@ -1,3 +1,4 @@
+import {LONG_ROAD_VEHICLES} from '../game/constants';
 import type {GameSnapshot} from '../game/types';
 
 interface GameModalsProps {
@@ -15,6 +16,12 @@ export function GameModals({
   onNextShift,
   onReturnMenu,
 }: GameModalsProps) {
+  const isMasak = snapshot.gameRoom === 'rumah_masak';
+  const isOutdoor = snapshot.gameRoom === 'outdoor';
+  const isLongRoad = snapshot.gameRoom === 'long_road';
+  const camp = snapshot.outdoor?.camp;
+  const longRoad = snapshot.longRoad;
+
   if (snapshot.phase === 'PAUSED') {
     return (
       <div className="fixed inset-0 z-40 bg-stone-950/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -22,10 +29,14 @@ export function GameModals({
           <div className="space-y-1">
             <h2 className="font-display text-2xl font-bold text-[#1c1917]">Permainan Dijeda</h2>
             <p className="text-sm text-stone-600">
-              {snapshot.gameRoom === 'outdoor'
-                ? `Hari Libur ${snapshot.shift}`
-                : `Shift ${snapshot.shift}`}{' '}
-              · Skor saat ini{' '}
+              {isLongRoad && longRoad
+                ? `${LONG_ROAD_VEHICLES[longRoad.vehicleKind].name} · Jarak ${(
+                    longRoad.distanceMeters / 1000
+                  ).toFixed(2)} km`
+                : isOutdoor && camp
+                  ? `Hari Survival ${snapshot.shift} · Gelombang ${camp.wave}`
+                  : `Shift ${snapshot.shift}`}{' '}
+              · Skor{' '}
               <span className="font-mono font-bold">{snapshot.score.toLocaleString('id-ID')}</span>
             </p>
           </div>
@@ -35,14 +46,14 @@ export function GameModals({
               onClick={onResume}
               className="w-full py-2.5 px-4 rounded-lg bg-[#1e3a2f] text-white text-sm font-bold pixel-btn cursor-pointer"
             >
-              Lanjutkan Shift
+              {isLongRoad ? 'Lanjutkan Perjalanan' : 'Lanjutkan Permainan'}
             </button>
             <button
               type="button"
               onClick={onRestart}
               className="w-full py-2.5 px-4 rounded-lg bg-stone-200 text-stone-900 text-sm font-bold pixel-btn cursor-pointer"
             >
-              Mulai Ulang Shift 1
+              {isLongRoad ? 'Mulai Ulang dari Depan Rumah' : 'Mulai Ulang dari Awal'}
             </button>
             <button
               type="button"
@@ -57,10 +68,6 @@ export function GameModals({
     );
   }
 
-  const isMasak = snapshot.gameRoom === 'rumah_masak';
-  const isOutdoor = snapshot.gameRoom === 'outdoor';
-  const camp = snapshot.outdoor?.camp;
-
   if (snapshot.phase === 'SHIFT_SUMMARY') {
     const s = snapshot.stats;
     return (
@@ -68,14 +75,14 @@ export function GameModals({
         <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
           <div className="space-y-1">
             <p className="text-xs font-bold text-emerald-800">
-              {isOutdoor ? 'Catatan Liburan Alam' : 'Laporan Akhir Shift'}
+              {isOutdoor ? 'Catatan Survival Alam' : 'Laporan Akhir Shift'}
             </p>
             <h2 className="font-display text-3xl font-bold text-[#1c1917]">
-              {isOutdoor ? `Hari Libur ${snapshot.shift} Selesai!` : `Shift ${snapshot.shift} Selesai!`}
+              {isOutdoor ? `Hari Survival ${snapshot.shift} Selesai!` : `Shift ${snapshot.shift} Selesai!`}
             </h2>
             <p className="text-sm text-stone-600">
               {isOutdoor
-                ? 'Semua bangunan & alat bushcraft kemah tetap tersimpan untuk hari liburan berikutnya!'
+                ? 'Semua senjata, material, & bangunan Base tetap tersimpan untuk hari berikutnya!'
                 : isMasak
                   ? 'Dapur tertib dan antrean lancar. Reputasi dipulihkan +1 untuk shift berikutnya.'
                   : 'Perpustakaan aman dan tertib. Reputasi dipulihkan +1 untuk shift berikutnya.'}
@@ -93,10 +100,10 @@ export function GameModals({
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
               <div className="text-stone-500 text-xs">
-                {isOutdoor ? 'Hasil Berburu' : isMasak ? 'Meja Dibersihkan' : 'Buku Dirapikan'}
+                {isOutdoor ? 'Zombie Dikalahkan' : isMasak ? 'Meja Dibersihkan' : 'Buku Dirapikan'}
               </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
-                {isOutdoor && camp ? camp.gameHunted : s.booksTidied}
+                {isOutdoor && camp ? camp.zombiesDefeated : s.booksTidied}
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
@@ -109,7 +116,7 @@ export function GameModals({
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
               <div className="text-stone-500 text-xs">
-                {isOutdoor ? 'Karya Bushcraft' : isMasak ? 'Order Drive-Thru' : 'Pencuri Dicegat'}
+                {isOutdoor ? 'Karya & Senjata' : isMasak ? 'Order Drive-Thru' : 'Pencuri Dicegat'}
               </div>
               <div className="font-mono font-bold text-xl text-stone-900 tabular-nums">
                 {isOutdoor && camp
@@ -134,7 +141,7 @@ export function GameModals({
               className="px-5 py-2.5 rounded-lg bg-[#1e3a2f] text-white text-sm font-bold pixel-btn cursor-pointer whitespace-nowrap"
             >
               {isOutdoor
-                ? `Lanjut Hari Libur ${snapshot.shift + 1}`
+                ? `Lanjut Hari ${snapshot.shift + 1}`
                 : `Lanjut ke Shift ${snapshot.shift + 1}`}
             </button>
           </div>
@@ -150,9 +157,15 @@ export function GameModals({
         <div className="w-full max-w-lg bg-[#faf5ea] pixel-panel rounded-xl p-4 sm:p-6 space-y-4 my-auto">
           <div className="space-y-1">
             <p className="text-xs font-bold text-red-700">
-              {isMasak ? 'Reputasi Restoran Habis' : 'Reputasi Perpustakaan Habis'}
+              {isOutdoor
+                ? 'Serangan Zombie Menembus Pertahanan'
+                : isMasak
+                  ? 'Reputasi Restoran Habis'
+                  : 'Reputasi Perpustakaan Habis'}
             </p>
-            <h2 className="font-display text-3xl font-bold text-[#1c1917]">Shift Dihentikan</h2>
+            <h2 className="font-display text-3xl font-bold text-[#1c1917]">
+              {isOutdoor ? 'Bertahan Dihentikan' : 'Shift Dihentikan'}
+            </h2>
             {snapshot.lastIncident && (
               <p className="text-sm text-stone-700">{snapshot.lastIncident}</p>
             )}
@@ -172,24 +185,36 @@ export function GameModals({
               </div>
             </div>
             <div className="p-3 bg-white border-2 border-stone-300 rounded-lg">
-              <div className="text-stone-500 text-xs">Shift</div>
+              <div className="text-stone-500 text-xs">{isOutdoor ? 'Gelombang' : 'Shift'}</div>
               <div className="font-mono font-bold text-lg text-stone-900 tabular-nums">
-                {snapshot.shift}
+                {isOutdoor && camp ? camp.wave : snapshot.shift}
               </div>
             </div>
           </div>
 
-          <div className="text-xs text-stone-600 flex flex-wrap gap-x-3 gap-y-1">
-            <span>{isMasak ? 'Disajikan' : 'Terjual'}: {t.booksSold}</span>
-            <span>·</span>
-            <span>{isMasak ? 'Meja Bersih' : 'Dirapikan'}: {t.booksTidied}</span>
-            <span>·</span>
-            <span>{isMasak ? 'Tamu Meja' : 'Ditegur'}: {t.readersShushed}</span>
-            <span>·</span>
-            <span>
-              {isMasak ? `Drive-Thru: ${t.driveThruServed}` : `Pencuri Dicegat: ${t.thievesCaught}`}
-            </span>
-          </div>
+          {isOutdoor && camp ? (
+            <div className="text-xs text-stone-600 flex flex-wrap gap-x-3 gap-y-1">
+              <span>Hari Survival: {snapshot.shift}</span>
+              <span>·</span>
+              <span>Zombie Dikalahkan: {camp.zombiesDefeated}</span>
+              <span>·</span>
+              <span>Senjata &amp; Craft: {camp.craftsDone}</span>
+              <span>·</span>
+              <span>Ikan &amp; Buruan: {camp.fishCaught + camp.gameHunted}</span>
+            </div>
+          ) : (
+            <div className="text-xs text-stone-600 flex flex-wrap gap-x-3 gap-y-1">
+              <span>{isMasak ? 'Disajikan' : 'Terjual'}: {t.booksSold}</span>
+              <span>·</span>
+              <span>{isMasak ? 'Meja Bersih' : 'Dirapikan'}: {t.booksTidied}</span>
+              <span>·</span>
+              <span>{isMasak ? 'Tamu Meja' : 'Ditegur'}: {t.readersShushed}</span>
+              <span>·</span>
+              <span>
+                {isMasak ? `Drive-Thru: ${t.driveThruServed}` : `Pencuri Dicegat: ${t.thievesCaught}`}
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
@@ -214,3 +239,4 @@ export function GameModals({
 
   return null;
 }
+

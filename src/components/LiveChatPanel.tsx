@@ -31,11 +31,19 @@ const MASAK_PHRASES = [
 ];
 
 const OUTDOOR_PHRASES = [
-  'Ayo memancing!',
-  'Aku berburu dulu',
+  'Waspada Zombie!',
+  'Aku craft senjata dulu',
+  'Masuk Base Tenda!',
+  'Ayo naik mobil!',
   'Masak di api unggun',
-  'Upgrade kemah!',
-  'Liburan seru!',
+];
+
+const LONG_ROAD_PHRASES = [
+  'Gas pol!',
+  'Awas mobil depan!',
+  'Pakai Nitro!',
+  'Nyaris kena!',
+  'Jalanan keren!',
 ];
 
 function formatChatTime(ts: number): string {
@@ -57,11 +65,13 @@ export function LiveChatPanel({
   onSend,
 }: LiveChatPanelProps) {
   const quickPhrases =
-    gameRoom === 'outdoor'
-      ? OUTDOOR_PHRASES
-      : gameRoom === 'rumah_masak'
-        ? MASAK_PHRASES
-        : BUKU_PHRASES;
+    gameRoom === 'long_road'
+      ? LONG_ROAD_PHRASES
+      : gameRoom === 'outdoor'
+        ? OUTDOOR_PHRASES
+        : gameRoom === 'rumah_masak'
+          ? MASAK_PHRASES
+          : BUKU_PHRASES;
   const [draft, setDraft] = useState('');
   const [localSender, setLocalSender] = useState<PlayerSlotId>(mySlot);
   const [recentBannerMsg, setRecentBannerMsg] = useState<ChatMessage | null>(null);

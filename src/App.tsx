@@ -4,9 +4,11 @@ import {GameHudBottom, GameHudTop} from './components/GameHud';
 import {GameModals} from './components/GameModals';
 import {LibraryCanvas} from './components/LibraryCanvas';
 import {LiveChatPanel} from './components/LiveChatPanel';
+import {OutdoorCraftingModal} from './components/OutdoorCraftingModal';
 import {SettingsModal} from './components/SettingsModal';
+import {TentBaseModal} from './components/TentBaseModal';
 import {TitleScreen} from './components/TitleScreen';
-import {CHARACTER_PROFILES} from './game/constants';
+import {CHARACTER_PROFILES, LONG_ROAD_VEHICLES} from './game/constants';
 import {LibraryGameEngine} from './game/engine';
 import {MultiplayerClient, type ServerMessage, type TransportMode} from './game/multiplayerClient';
 import {soundFX} from './game/sound';
@@ -18,8 +20,10 @@ import type {
   GameSettings,
   GameSnapshot,
   GenreId,
+  LongRoadVehicleKind,
   PlayerSlotId,
   RoomLobbyState,
+  WeaponId,
 } from './game/types';
 
 export default function App() {
@@ -36,10 +40,12 @@ export default function App() {
     musicEnabled: false,
     highEffects: true,
     preferredCharacter: 'rama',
+    preferredVehicle: 'mobil',
     joystickMode: 'auto',
     autoLandscapeMobile: true,
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [craftModalOpen, setCraftModalOpen] = useState(false);
 
   // Mobile viewport & touch detection for auto-horizontal + joystick
   const [viewport, setViewport] = useState(() => ({
@@ -293,7 +299,14 @@ export default function App() {
 
       if (snap.mode === 'online_coop') {
         if (e.repeat) return;
-        if (e.key === ' ' || e.key.toLowerCase() === 'e') {
+        const lower = e.key.toLowerCase();
+        if (snap.gameRoom === 'outdoor' && lower === 'f') {
+          mpRef.current?.sendInput({kind: 'toggleCar'});
+        } else if (snap.gameRoom === 'outdoor' && lower === 'c') {
+          setCraftModalOpen((v) => !v);
+        } else if (snap.gameRoom === 'outdoor' && lower === 'b') {
+          mpRef.current?.sendInput({kind: 'toggleBase'});
+        } else if (e.key === ' ' || lower === 'e') {
           mpRef.current?.sendInput({kind: 'interactNearest'});
         } else {
           mpRef.current?.sendInput({kind: 'keyState', key: e.key, isDown: true});
@@ -306,7 +319,11 @@ export default function App() {
 
       if (snap.mode === 'local_coop') {
         const lower = e.key.toLowerCase();
-        if (['w', 'a', 's', 'd'].includes(lower)) {
+        if (snap.gameRoom === 'outdoor' && lower === 'f') {
+          if (!e.repeat) engine.toggleOutdoorCar('p1');
+        } else if (snap.gameRoom === 'outdoor' && lower === 'c') {
+          if (!e.repeat) setCraftModalOpen((v) => !v);
+        } else if (['w', 'a', 's', 'd'].includes(lower)) {
           engine.setKeyState('p1', lower, true);
         } else if (lower === ' ' || lower === 'e') {
           if (!e.repeat) engine.triggerNearestInteraction('p1');
@@ -316,7 +333,14 @@ export default function App() {
           if (!e.repeat) engine.triggerNearestInteraction('p2');
         }
       } else {
-        if (e.key === ' ' || e.key.toLowerCase() === 'e') {
+        const lower = e.key.toLowerCase();
+        if (snap.gameRoom === 'outdoor' && lower === 'f') {
+          if (!e.repeat) engine.toggleOutdoorCar('p1');
+        } else if (snap.gameRoom === 'outdoor' && lower === 'c') {
+          if (!e.repeat) setCraftModalOpen((v) => !v);
+        } else if (snap.gameRoom === 'outdoor' && lower === 'b') {
+          if (!e.repeat) engine.toggleEnterBase('p1');
+        } else if (e.key === ' ' || lower === 'e') {
           if (!e.repeat) engine.triggerNearestInteraction('p1');
         } else {
           engine.setKeyState('p1', e.key, true);
@@ -372,11 +396,22 @@ export default function App() {
     handleUpdateSettings({preferredCharacter: c});
   };
 
+  const handleSelectVehicle = (v: LongRoadVehicleKind) => {
+    handleUpdateSettings({preferredVehicle: v});
+    if (snapshotRef.current.mode === 'online_coop') {
+      mpRef.current?.sendInput({kind: 'setVehicle', vehicle: v});
+    } else {
+      localEngineRef.current?.setLongRoadVehicle(v);
+      commitSnapshot(localEngineRef.current!.getSnapshot());
+    }
+  };
+
   const handleStartSolo = () => {
     tryLockLandscape();
     mpRef.current?.disconnect();
     setLobby(null);
     setMySlot('p1');
+    setCraftModalOpen(false);
     const selectedRoom = hudSnapshot.gameRoom;
     setChatMessages([
       {
@@ -384,11 +419,13 @@ export default function App() {
         senderSlot: 'system',
         senderName: 'Sistem',
         text:
-          selectedRoom === 'outdoor'
-            ? 'Liburan Outdoor dimulai! Memancing, berburu, memasak, dan bushcrafting bebas bersama.'
-            : selectedRoom === 'rumah_masak'
-              ? 'Shift Rumah Masak dimulai! Cek antrean Kasir & Drive-Thru.'
-              : 'Shift Rumah Buku dimulai! Gunakan Live Chat untuk catatan cepat.',
+          selectedRoom === 'long_road'
+            ? 'Long Road dimulai dari depan rumah! Gas penuh dengan Mobil, Motor, atau Truck!'
+            : selectedRoom === 'outdoor'
+              ? 'Outdoor Survival dimulai! Craft senjata 3×3, kendarai mobil, & jaga Base Tenda dari Zombie!'
+              : selectedRoom === 'rumah_masak'
+                ? 'Shift Rumah Masak dimulai! Cek antrean Kasir & Drive-Thru.'
+                : 'Shift Rumah Buku dimulai! Gunakan Live Chat untuk catatan cepat.',
         createdAt: Date.now(),
       },
     ]);
@@ -399,6 +436,7 @@ export default function App() {
       difficulty: hudSnapshot.difficulty,
       mode: 'solo',
       p1Character: settings.preferredCharacter,
+      longRoadVehicle: settings.preferredVehicle,
     });
     commitSnapshot(localEngineRef.current!.getSnapshot());
   };
@@ -408,6 +446,7 @@ export default function App() {
     mpRef.current?.disconnect();
     setLobby(null);
     setMySlot('p1');
+    setCraftModalOpen(false);
     const selectedRoom = hudSnapshot.gameRoom;
     setChatMessages([
       {
@@ -428,6 +467,7 @@ export default function App() {
       mode: 'local_coop',
       p1Character: p1Char,
       p2Character: p2Char,
+      longRoadVehicle: settings.preferredVehicle,
     });
     commitSnapshot(localEngineRef.current!.getSnapshot());
   };
@@ -442,6 +482,7 @@ export default function App() {
   };
 
   const handleRestart = () => {
+    setCraftModalOpen(false);
     if (snapshotRef.current.mode === 'online_coop') {
       mpRef.current?.restartGame();
     } else if (snapshotRef.current.mode === 'local_coop') {
@@ -452,6 +493,7 @@ export default function App() {
   };
 
   const handleNextShift = () => {
+    setCraftModalOpen(false);
     if (snapshotRef.current.mode === 'online_coop') {
       mpRef.current?.nextShift();
     } else {
@@ -461,6 +503,7 @@ export default function App() {
   };
 
   const handleReturnMenu = () => {
+    setCraftModalOpen(false);
     if (snapshotRef.current.mode === 'online_coop') {
       mpRef.current?.disconnect();
       setLobby(null);
@@ -593,6 +636,42 @@ export default function App() {
     }
   };
 
+  const handleCraftWeapon = (weaponId: WeaponId) =>
+    dispatchBoardAction(
+      () => localEngineRef.current?.craftWeapon('p1', weaponId),
+      {kind: 'craftWeapon', weaponId},
+    );
+
+  const handleEquipWeapon = (weaponId: WeaponId) =>
+    dispatchBoardAction(
+      () => localEngineRef.current?.equipWeapon('p1', weaponId),
+      {kind: 'equipWeapon', weaponId},
+    );
+
+  const handleToggleBase = (enter?: boolean) =>
+    dispatchBoardAction(
+      () => localEngineRef.current?.toggleEnterBase('p1', enter),
+      {kind: 'toggleBase', enter},
+    );
+
+  const handleRestBase = () =>
+    dispatchBoardAction(
+      () => localEngineRef.current?.restInBase('p1'),
+      {kind: 'restBase'},
+    );
+
+  const handleRepairBase = () =>
+    dispatchBoardAction(
+      () => localEngineRef.current?.repairBase('p1'),
+      {kind: 'repairBase'},
+    );
+
+  const handleToggleCar = () =>
+    dispatchBoardAction(
+      () => localEngineRef.current?.toggleOutdoorCar('p1'),
+      {kind: 'toggleCar'},
+    );
+
   const handleInteractNearest = () => {
     if (snapshotRef.current.mode === 'online_coop') {
       mpRef.current?.sendInput({kind: 'interactNearest'});
@@ -604,6 +683,9 @@ export default function App() {
     }
   };
 
+  const myPlayer =
+    hudSnapshot.players.find((p) => p.id === mySlot) ?? hudSnapshot.players[0];
+
   return (
     <>
       {hudSnapshot.phase === 'TITLE_MENU' ? (
@@ -612,9 +694,11 @@ export default function App() {
           difficulty={hudSnapshot.difficulty}
           highScore={hudSnapshot.highScore}
           preferredCharacter={settings.preferredCharacter}
+          selectedVehicle={settings.preferredVehicle}
           onSelectRoom={handleSelectRoom}
           onSelectDifficulty={handleSelectDifficulty}
           onSelectCharacter={handleSelectCharacter}
+          onSelectVehicle={handleSelectVehicle}
           onStartSolo={handleStartSolo}
           onStartLocalCoop={handleStartLocalCoop}
           onOpenCoopBarcode={() => {
@@ -673,6 +757,35 @@ export default function App() {
               onInteractNearest={handleInteractNearest}
             />
 
+            {/* Most Wanted Corner Telemetry Overlay (non-interactive) */}
+            {hudSnapshot.gameRoom === 'long_road' &&
+              hudSnapshot.longRoad &&
+              hudSnapshot.phase === 'PLAYING' &&
+              !chatOpen && (
+                <div className="pointer-events-none absolute top-2.5 right-2.5 sm:top-4 sm:right-6 z-20 bg-stone-950/78 border-2 border-amber-400/80 rounded-xl px-3 py-2 text-white shadow-lg min-w-[136px]">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-mono text-2xl sm:text-3xl font-black italic tracking-tight tabular-nums text-amber-300">
+                      {Math.round(hudSnapshot.longRoad.speedKmh)}
+                    </span>
+                    <span className="text-[10px] font-mono uppercase text-stone-300">KM/H</span>
+                  </div>
+                  <div className="mt-1 h-1.5 w-full rounded-full bg-stone-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        hudSnapshot.longRoad.nitroActive ? 'bg-amber-400' : 'bg-sky-400'
+                      }`}
+                      style={{width: `${Math.round(hudSnapshot.longRoad.nitro)}%`}}
+                    />
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-stone-300">
+                    <span>
+                      {LONG_ROAD_VEHICLES[hudSnapshot.longRoad.vehicleKind].name.split(' ')[0]}
+                    </span>
+                    <span>{(hudSnapshot.longRoad.distanceMeters / 1000).toFixed(2)} km</span>
+                  </div>
+                </div>
+              )}
+
             <LiveChatPanel
               open={chatOpen}
               gameRoom={hudSnapshot.gameRoom}
@@ -692,6 +805,10 @@ export default function App() {
             joystickOnly={showJoystick}
             onDropBook={handleDropBook}
             onHighlightCustomerShelf={handleHighlightCustomerShelf}
+            onOpenCraft={() => setCraftModalOpen(true)}
+            onToggleBase={() => handleToggleBase()}
+            onToggleCar={handleToggleCar}
+            onChangeVehicle={handleSelectVehicle}
           />
 
           <GameModals
@@ -701,6 +818,31 @@ export default function App() {
             onNextShift={handleNextShift}
             onReturnMenu={handleReturnMenu}
           />
+
+          {hudSnapshot.phase === 'PLAYING' &&
+            hudSnapshot.gameRoom === 'outdoor' &&
+            hudSnapshot.outdoor &&
+            myPlayer && (
+              <>
+                <TentBaseModal
+                  open={Boolean(myPlayer.insideBase) && !craftModalOpen}
+                  player={myPlayer}
+                  outdoor={hudSnapshot.outdoor}
+                  onRestInBase={handleRestBase}
+                  onRepairBase={handleRepairBase}
+                  onOpenCrafting={() => setCraftModalOpen(true)}
+                  onExitBase={() => handleToggleBase(false)}
+                />
+                <OutdoorCraftingModal
+                  open={craftModalOpen}
+                  outdoor={hudSnapshot.outdoor}
+                  equippedWeapon={myPlayer.equippedWeapon}
+                  onCraftWeapon={handleCraftWeapon}
+                  onEquipWeapon={handleEquipWeapon}
+                  onClose={() => setCraftModalOpen(false)}
+                />
+              </>
+            )}
 
           <SettingsModal
             open={settingsOpen}
@@ -731,6 +873,7 @@ export default function App() {
         preferredRoom={hudSnapshot.gameRoom}
         preferredCharacter={settings.preferredCharacter}
         preferredDifficulty={hudSnapshot.difficulty}
+        preferredVehicle={settings.preferredVehicle}
         onCreateRoom={() => {
           setCoopError(null);
           setJoiningRoomCode(null);
@@ -738,6 +881,7 @@ export default function App() {
             hudSnapshot.difficulty,
             settings.preferredCharacter,
             hudSnapshot.gameRoom,
+            settings.preferredVehicle,
           );
         }}
         onJoinRoom={(code) => {

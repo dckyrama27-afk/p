@@ -11,8 +11,10 @@ import type {
   Difficulty,
   GameRoomId,
   GenreId,
+  LongRoadVehicleKind,
   PlayerSlotId,
   RoomLobbyState,
+  WeaponId,
 } from './src/game/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -154,18 +156,24 @@ async function bootstrap() {
       if (type === 'room:create') {
         detachClient(ws);
         const code = generateRoomCode();
-        const gameRoom = (msg.gameRoom === 'rumah_masak' || msg.gameRoom === 'outdoor'
+        const gameRoom = (msg.gameRoom === 'rumah_masak' ||
+        msg.gameRoom === 'outdoor' ||
+        msg.gameRoom === 'long_road'
           ? msg.gameRoom
           : 'rumah_buku') as GameRoomId;
         const difficulty = (['santai', 'normal', 'sibuk'].includes(String(msg.difficulty))
           ? msg.difficulty
           : 'normal') as Difficulty;
+        const longRoadVehicle = (['mobil', 'motor', 'truck'].includes(String(msg.longRoadVehicle))
+          ? msg.longRoadVehicle
+          : 'mobil') as LongRoadVehicleKind;
         const p1Character = (msg.characterId === 'nona' ? 'nona' : 'rama') as CharacterId;
         const p2Character: CharacterId = p1Character === 'rama' ? 'nona' : 'rama';
 
         const engine = new LibraryGameEngine();
         engine.setGameRoom(gameRoom);
         engine.setDifficulty(difficulty);
+        engine.setLongRoadVehicle(longRoadVehicle);
 
         const room: CoOpRoom = {
           code,
@@ -174,6 +182,7 @@ async function bootstrap() {
             roomCode: code,
             gameRoom,
             difficulty,
+            longRoadVehicle,
             p1Connected: true,
             p2Connected: false,
             p1Character,
@@ -270,7 +279,8 @@ async function bootstrap() {
           playerId === 'p1' &&
           (msg.gameRoom === 'rumah_buku' ||
             msg.gameRoom === 'rumah_masak' ||
-            msg.gameRoom === 'outdoor')
+            msg.gameRoom === 'outdoor' ||
+            msg.gameRoom === 'long_road')
         ) {
           room.lobby.gameRoom = msg.gameRoom;
           room.engine.setGameRoom(msg.gameRoom);
@@ -282,6 +292,14 @@ async function bootstrap() {
         ) {
           room.lobby.difficulty = msg.difficulty as Difficulty;
           room.engine.setDifficulty(room.lobby.difficulty);
+        }
+        if (
+          playerId === 'p1' &&
+          typeof msg.longRoadVehicle === 'string' &&
+          ['mobil', 'motor', 'truck'].includes(msg.longRoadVehicle)
+        ) {
+          room.lobby.longRoadVehicle = msg.longRoadVehicle as LongRoadVehicleKind;
+          room.engine.setLongRoadVehicle(room.lobby.longRoadVehicle);
         }
         if (msg.characterId === 'rama' || msg.characterId === 'nona') {
           if (playerId === 'p1') {
@@ -305,6 +323,7 @@ async function bootstrap() {
           mode: 'online_coop',
           p1Character: room.lobby.p1Character,
           p2Character: room.lobby.p2Character,
+          longRoadVehicle: room.lobby.longRoadVehicle ?? 'mobil',
         });
         startRoomLoop(room);
         broadcastRoom(room, {type: 'lobby:update', lobby: room.lobby});
@@ -331,6 +350,7 @@ async function bootstrap() {
           mode: 'online_coop',
           p1Character: room.lobby.p1Character,
           p2Character: room.lobby.p2Character,
+          longRoadVehicle: room.lobby.longRoadVehicle ?? 'mobil',
         });
         startRoomLoop(room);
         broadcastRoom(room, {type: 'state:sync', snapshot: room.engine.getSnapshot()});
@@ -364,6 +384,23 @@ async function bootstrap() {
           room.engine.setAnalogMove(playerId, Number(action.vx) || 0, Number(action.vy) || 0);
         } else if (kind === 'interactNearest') {
           room.engine.triggerNearestInteraction(playerId);
+        } else if (kind === 'craftWeapon') {
+          room.engine.craftWeapon(playerId, String(action.weaponId) as WeaponId);
+        } else if (kind === 'equipWeapon') {
+          room.engine.equipWeapon(playerId, String(action.weaponId) as WeaponId);
+        } else if (kind === 'toggleBase') {
+          room.engine.toggleEnterBase(
+            playerId,
+            typeof action.enter === 'boolean' ? action.enter : undefined,
+          );
+        } else if (kind === 'restBase') {
+          room.engine.restInBase(playerId);
+        } else if (kind === 'repairBase') {
+          room.engine.repairBase(playerId);
+        } else if (kind === 'toggleCar') {
+          room.engine.toggleOutdoorCar(playerId);
+        } else if (kind === 'setVehicle') {
+          room.engine.setLongRoadVehicle(String(action.vehicle) as LongRoadVehicleKind);
         }
         broadcastRoom(room, {type: 'state:sync', snapshot: room.engine.getSnapshot()});
         return;

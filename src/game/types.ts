@@ -1,6 +1,6 @@
 export type GamePhase = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'SHIFT_SUMMARY' | 'GAME_OVER';
 
-export type GameRoomId = 'rumah_buku' | 'rumah_masak' | 'outdoor';
+export type GameRoomId = 'rumah_buku' | 'rumah_masak' | 'outdoor' | 'long_road';
 
 export type GameMode = 'solo' | 'local_coop' | 'online_coop';
 
@@ -16,6 +16,20 @@ export type OutdoorStationId = 'danau' | 'hutan' | 'semak' | 'api_unggun' | 'bus
 export type GenreId = BookGenreId | KitchenStationId | OutdoorStationId;
 
 export type DayPhase = 'PAGI' | 'SIANG' | 'SORE' | 'MALAM';
+
+export type WeatherType = 'CERAH' | 'BERAWAN' | 'HUJAN' | 'KABUT' | 'BADAI';
+
+export type OutdoorMaterialId = 'kayu' | 'batu' | 'besi' | 'herba' | 'tali';
+
+export type WeaponId =
+  | 'tangan'
+  | 'pentungan_kayu'
+  | 'tombak_batu'
+  | 'kapak_rimba'
+  | 'pedang_besi'
+  | 'busur_panah';
+
+export type LongRoadVehicleKind = 'mobil' | 'motor' | 'truck';
 
 export interface BookCatalogItem {
   id: string;
@@ -111,10 +125,12 @@ export type OutdoorNodeKind =
   | 'fishing_spot'
   | 'forage_wood'
   | 'forage_stone'
+  | 'forage_iron'
   | 'forage_herb'
   | 'campfire'
   | 'bushcraft_bench'
-  | 'picnic_table';
+  | 'picnic_table'
+  | 'tent_base';
 
 export interface OutdoorNode {
   id: string;
@@ -141,25 +157,91 @@ export interface OutdoorWildlife {
   timer: number;
 }
 
+export interface OutdoorZombie {
+  id: string;
+  kind: 'walker' | 'runner' | 'brute';
+  name: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  damage: number;
+  facing: 'left' | 'right';
+  attackCooldown: number;
+  hitFlash: number;
+}
+
+export interface OutdoorCarState {
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  driverId: PlayerSlotId | null;
+  color: string;
+}
+
 export interface OutdoorCampState {
   campfireLevel: number;
   tentBuilt: boolean;
   dockUpgraded: boolean;
   lanternsLit: boolean;
+  baseHp: number;
+  baseMaxHp: number;
   fishCaught: number;
   gameHunted: number;
   mealsCooked: number;
   craftsDone: number;
+  zombiesDefeated: number;
+  wave: number;
   activeQuestLabel: string;
   activeQuestTarget: number;
   activeQuestProgress: number;
-  activeQuestKind: 'fish' | 'hunt' | 'cook' | 'craft' | 'picnic';
+  activeQuestKind: 'fish' | 'hunt' | 'cook' | 'craft' | 'picnic' | 'zombie';
 }
 
 export interface OutdoorWorldState {
   nodes: OutdoorNode[];
   wildlife: OutdoorWildlife[];
+  zombies: OutdoorZombie[];
+  car: OutdoorCarState;
+  weather: WeatherType;
+  weatherTimer: number;
+  weatherIntensity: number;
+  lightningFlash: number;
+  zombieSpawnTimer: number;
+  materials: Record<OutdoorMaterialId, number>;
+  unlockedWeapons: WeaponId[];
   camp: OutdoorCampState;
+}
+
+export interface LongRoadTrafficCar {
+  id: string;
+  kind: 'sedan' | 'suv' | 'truck' | 'taxi';
+  laneOffset: number; // -0.82..0.82
+  distanceZ: number; // meters along road
+  speedKmh: number;
+  color: string;
+  passed: boolean;
+}
+
+export interface LongRoadState {
+  vehicleKind: LongRoadVehicleKind;
+  playerX: number; // -1..1 across highway
+  steerAngle: number; // visual roll/steer
+  distanceMeters: number;
+  speedKmh: number;
+  maxSpeedKmh: number;
+  nitro: number; // 0..100
+  nitroActive: boolean;
+  trackCurve: number; // current signed curvature
+  trackHill: number; // current pitch/hill factor
+  biome: 'Depan Rumah' | 'Kota Pesisir' | 'Jalan Hutan' | 'Tol Malam' | 'Jembatan Senja';
+  nearMissCount: number;
+  weather: WeatherType;
+  weatherTimer: number;
+  traffic: LongRoadTrafficCar[];
+  hitFlash: number;
 }
 
 export type LibrarianActionType =
@@ -175,7 +257,8 @@ export type LibrarianActionType =
   | 'FORAGE'
   | 'COOK_CAMPFIRE'
   | 'BUSHCRAFT'
-  | 'SHARE_MEAL';
+  | 'SHARE_MEAL'
+  | 'ENTER_BASE';
 
 export interface LibrarianTask {
   type: Exclude<LibrarianActionType, 'IDLE'>;
@@ -200,6 +283,13 @@ export interface LibrarianState {
   activeTask: LibrarianTask | null;
   speechBubble: string | null;
   speechTimer: number;
+  hp: number;
+  maxHp: number;
+  equippedWeapon: WeaponId;
+  attackCooldown: number;
+  attackAnimTimer: number;
+  insideBase: boolean;
+  drivingCar: boolean;
 }
 
 export interface FloatingFeedback {
@@ -254,6 +344,7 @@ export interface GameSnapshot {
   visitors: Visitor[];
   messPiles: MessPile[];
   outdoor?: OutdoorWorldState;
+  longRoad?: LongRoadState;
   feedbacks: FloatingFeedback[];
   particleBursts: ParticleBurst[];
   stats: ShiftStats;
@@ -265,6 +356,7 @@ export interface RoomLobbyState {
   roomCode: string;
   gameRoom: GameRoomId;
   difficulty: Difficulty;
+  longRoadVehicle?: LongRoadVehicleKind;
   p1Connected: boolean;
   p2Connected: boolean;
   p1Character: CharacterId;
@@ -286,6 +378,7 @@ export interface GameSettings {
   musicEnabled: boolean;
   highEffects: boolean;
   preferredCharacter: CharacterId;
+  preferredVehicle: LongRoadVehicleKind;
   joystickMode: 'auto' | 'always' | 'off';
   autoLandscapeMobile: boolean;
 }

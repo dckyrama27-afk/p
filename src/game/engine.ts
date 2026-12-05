@@ -15,12 +15,14 @@ import {
   ENTRANCE_POS,
   getStationsForRoom,
   HAIR_COLORS,
+  LONG_ROAD_VEHICLES,
   MASAK_COUNTER_INTERACT_POS,
   MASAK_COUNTER_QUEUE_SLOTS,
   MASAK_ENTRANCE_POS,
   MENU_CATALOG,
   MESS_SPAWN_SPOTS,
   NOISE_PHRASES,
+  OUTDOOR_CAR_START_POS,
   OUTDOOR_COOKED_ITEMS,
   OUTDOOR_CRAFT_ITEMS,
   OUTDOOR_FISH_ITEMS,
@@ -29,6 +31,7 @@ import {
   OUTDOOR_MEAT_ITEMS,
   OUTDOOR_P1_START_POS,
   OUTDOOR_P2_START_POS,
+  OUTDOOR_TENT_POS,
   OUTDOOR_WIDTH,
   P1_START_POS,
   P2_START_POS,
@@ -36,6 +39,9 @@ import {
   SHELF_MAP,
   VEHICLE_COLORS,
   VISITOR_NAMES,
+  WEAPON_CATALOG,
+  WEATHER_CYCLE,
+  WEATHER_LABELS,
 } from './constants.ts';
 import type {
   CharacterId,
@@ -49,17 +55,24 @@ import type {
   GameSnapshot,
   GenreId,
   LibrarianState,
+  LongRoadState,
+  LongRoadTrafficCar,
+  LongRoadVehicleKind,
   OutdoorCampState,
   OutdoorWildlife,
   OutdoorWorldState,
+  OutdoorZombie,
   ParticleBurst,
   PlayerSlotId,
   ShiftStats,
+  WeaponId,
+  WeatherType,
 } from './types.ts';
 
 function highScoreKey(room: GameRoomId): string {
   if (room === 'rumah_masak') return 'rumah_masak_high_score_v1';
   if (room === 'outdoor') return 'rumah_outdoor_high_score_v1';
+  if (room === 'long_road') return 'rumah_long_road_high_score_v1';
   return 'lentera_pustaka_high_score_v1';
 }
 
@@ -124,20 +137,28 @@ function createLibrarian(
     activeTask: null,
     speechBubble: null,
     speechTimer: 0,
+    hp: 100,
+    maxHp: 100,
+    equippedWeapon: 'tangan',
+    attackCooldown: 0,
+    attackAnimTimer: 0,
+    insideBase: false,
+    drivingCar: false,
   };
 }
 
 function computeDayTime(progress: number): {dayPhase: DayPhase; clockLabel: string} {
-  // 0.0 -> 08:00, 1.0 -> 22:00 (14 hours across a shift)
-  const totalMinutes = Math.round(8 * 60 + clamp(progress, 0, 1) * 14 * 60);
+  // 0.0 -> 08:00, 1.0 -> 22:00 (or full 24h style across outdoor/long_road)
+  const p = clamp(progress, 0, 1);
+  const totalMinutes = Math.round(7 * 60 + p * 17 * 60);
   const hh = Math.floor(totalMinutes / 60) % 24;
   const mm = Math.floor((totalMinutes % 60) / 5) * 5;
   const clockLabel = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 
   let dayPhase: DayPhase = 'PAGI';
-  if (progress >= 0.72) dayPhase = 'MALAM';
-  else if (progress >= 0.52) dayPhase = 'SORE';
-  else if (progress >= 0.26) dayPhase = 'SIANG';
+  if (p >= 0.72) dayPhase = 'MALAM';
+  else if (p >= 0.52) dayPhase = 'SORE';
+  else if (p >= 0.25) dayPhase = 'SIANG';
 
   return {dayPhase, clockLabel};
 }
@@ -149,6 +170,10 @@ export class LibraryGameEngine {
   private visitorSpawnTimer = 3.0;
   private messSpawnTimer = 11.0;
   private nightAnnounced = false;
+  private selectedLongRoadVehicle: LongRoadVehicleKind = 'mobil';
+  private longRoadNitroBurstTimer = 0;
+  private longRoadTrafficTimer = 1.2;
+  private outdoorAutoDayDuration = 96; // seconds per full day loop in Outdoor
   private manualMoveTargets: Record<PlayerSlotId, {x: number; y: number} | null> = {
     p1: null,
     p2: null,
@@ -181,6 +206,10 @@ export class LibraryGameEngine {
     return this.state.gameRoom === 'outdoor';
   }
 
+  private get isLongRoad(): boolean {
+    return this.state.gameRoom === 'long_road';
+  }
+
   private get entrancePos() {
     return this.isMasak ? MASAK_ENTRANCE_POS : ENTRANCE_POS;
   }
@@ -196,12 +225,14 @@ export class LibraryGameEngine {
 
   private createOutdoorWildlife(): OutdoorWildlife[] {
     const spots: Array<{species: OutdoorWildlife['species']; name: string; x: number; y: number}> = [
-      {species: 'rabbit', name: 'Kelinci Hutan', x: 1210, y: 310},
-      {species: 'deer', name: 'Rusa Muda', x: 1450, y: 270},
-      {species: 'rabbit', name: 'Kelinci Abu', x: 1380, y: 650},
-      {species: 'deer', name: 'Rusa Rimba', x: 1520, y: 790},
-      {species: 'duck', name: 'Bebek Liar', x: 640, y: 410},
-      {species: 'rabbit', name: 'Kelinci Cokelat', x: 1180, y: 920},
+      {species: 'rabbit', name: 'Kelinci Hutan', x: 1620, y: 460},
+      {species: 'deer', name: 'Rusa Muda', x: 1940, y: 360},
+      {species: 'rabbit', name: 'Kelinci Abu', x: 1880, y: 890},
+      {species: 'deer', name: 'Rusa Rimba', x: 2050, y: 1120},
+      {species: 'duck', name: 'Bebek Liar', x: 640, y: 520},
+      {species: 'rabbit', name: 'Kelinci Cokelat', x: 1480, y: 1250},
+      {species: 'deer', name: 'Rusa Utara', x: 1310, y: 260},
+      {species: 'duck', name: 'Bebek Danau', x: 690, y: 980},
     ];
     return spots.map((s, idx) => ({
       id: `wild-${idx + 1}`,
@@ -213,7 +244,7 @@ export class LibraryGameEngine {
       targetY: s.y,
       facing: idx % 2 === 0 ? 'left' : 'right',
       state: 'ROAMING',
-      timer: 1 + idx * 0.6,
+      timer: 1 + idx * 0.5,
     }));
   }
 
@@ -221,22 +252,70 @@ export class LibraryGameEngine {
     return {
       nodes: createInitialOutdoorNodes(),
       wildlife: this.createOutdoorWildlife(),
+      zombies: [],
+      car: {
+        x: OUTDOOR_CAR_START_POS.x,
+        y: OUTDOOR_CAR_START_POS.y,
+        angle: 0,
+        speed: 0,
+        driverId: null,
+        color: '#d97706',
+      },
+      weather: 'CERAH',
+      weatherTimer: 32,
+      weatherIntensity: 0,
+      lightningFlash: 0,
+      zombieSpawnTimer: 4.5,
+      materials: {
+        kayu: 4,
+        batu: 2,
+        besi: 2,
+        herba: 1,
+        tali: 2,
+      },
+      unlockedWeapons: ['tangan'],
       camp: prevCamp
-        ? {...prevCamp}
+        ? {...prevCamp, tentBuilt: true}
         : {
             campfireLevel: 1,
-            tentBuilt: false,
+            tentBuilt: true,
             dockUpgraded: false,
             lanternsLit: false,
+            baseHp: 220,
+            baseMaxHp: 220,
             fishCaught: 0,
             gameHunted: 0,
             mealsCooked: 0,
             craftsDone: 0,
-            activeQuestLabel: 'Pancing 2 Ikan di Danau',
-            activeQuestTarget: 2,
+            zombiesDefeated: 0,
+            wave: 1,
+            activeQuestLabel: 'Craft Senjata di Meja / Base Tenda',
+            activeQuestTarget: 1,
             activeQuestProgress: 0,
-            activeQuestKind: 'fish',
+            activeQuestKind: 'craft',
           },
+    };
+  }
+
+  private createLongRoadState(vehicleKind: LongRoadVehicleKind): LongRoadState {
+    const spec = LONG_ROAD_VEHICLES[vehicleKind];
+    return {
+      vehicleKind,
+      playerX: 0,
+      steerAngle: 0,
+      distanceMeters: 0,
+      speedKmh: 0,
+      maxSpeedKmh: spec.topSpeedKmh,
+      nitro: 100,
+      nitroActive: false,
+      trackCurve: 0,
+      trackHill: 0,
+      biome: 'Depan Rumah',
+      nearMissCount: 0,
+      weather: 'CERAH',
+      weatherTimer: 34,
+      traffic: [],
+      hitFlash: 0,
     };
   }
 
@@ -247,6 +326,7 @@ export class LibraryGameEngine {
     phase: GamePhase,
     p1Char: CharacterId,
     p2Char: CharacterId,
+    longRoadVehicle?: LongRoadVehicleKind,
   ): GameSnapshot {
     const cfg = DIFFICULTY_CONFIG[difficulty];
     const p1Pos = gameRoom === 'outdoor' ? OUTDOOR_P1_START_POS : P1_START_POS;
@@ -256,7 +336,14 @@ export class LibraryGameEngine {
       players.push(createLibrarian('p2', p2Char, p2Pos));
     }
     const {dayPhase, clockLabel} = computeDayTime(0);
-    const shiftDuration = gameRoom === 'outdoor' ? 140 : cfg.shiftDuration;
+    const shiftDuration =
+      gameRoom === 'outdoor'
+        ? this.outdoorAutoDayDuration
+        : gameRoom === 'long_road'
+          ? 9999
+          : cfg.shiftDuration;
+
+    const vehicle = longRoadVehicle ?? this.selectedLongRoadVehicle;
 
     return {
       phase,
@@ -283,6 +370,7 @@ export class LibraryGameEngine {
       visitors: [],
       messPiles: [],
       outdoor: gameRoom === 'outdoor' ? this.createOutdoorWorld() : undefined,
+      longRoad: gameRoom === 'long_road' ? this.createLongRoadState(vehicle) : undefined,
       feedbacks: [],
       particleBursts: [],
       stats: emptyStats(),
@@ -306,7 +394,22 @@ export class LibraryGameEngine {
         ? {
             nodes: this.state.outdoor.nodes.map((n) => ({...n})),
             wildlife: this.state.outdoor.wildlife.map((w) => ({...w})),
+            zombies: this.state.outdoor.zombies.map((z) => ({...z})),
+            car: {...this.state.outdoor.car},
+            weather: this.state.outdoor.weather,
+            weatherTimer: this.state.outdoor.weatherTimer,
+            weatherIntensity: this.state.outdoor.weatherIntensity,
+            lightningFlash: this.state.outdoor.lightningFlash,
+            zombieSpawnTimer: this.state.outdoor.zombieSpawnTimer,
+            materials: {...this.state.outdoor.materials},
+            unlockedWeapons: [...this.state.outdoor.unlockedWeapons],
             camp: {...this.state.outdoor.camp},
+          }
+        : undefined,
+      longRoad: this.state.longRoad
+        ? {
+            ...this.state.longRoad,
+            traffic: this.state.longRoad.traffic.map((t) => ({...t})),
           }
         : undefined,
       feedbacks: [...this.state.feedbacks],
@@ -320,12 +423,26 @@ export class LibraryGameEngine {
     this.state.gameRoom = gameRoom;
     this.state.highScore = loadHighScore(gameRoom);
     this.state.outdoor = gameRoom === 'outdoor' ? this.createOutdoorWorld() : undefined;
+    this.state.longRoad =
+      gameRoom === 'long_road' ? this.createLongRoadState(this.selectedLongRoadVehicle) : undefined;
+  }
+
+  public setLongRoadVehicle(vehicle: LongRoadVehicleKind) {
+    this.selectedLongRoadVehicle = vehicle;
+    if (this.state.longRoad) {
+      this.state.longRoad.vehicleKind = vehicle;
+      this.state.longRoad.maxSpeedKmh = LONG_ROAD_VEHICLES[vehicle].topSpeedKmh;
+    }
   }
 
   public setDifficulty(difficulty: Difficulty) {
     this.state.difficulty = difficulty;
     const cfg = DIFFICULTY_CONFIG[difficulty];
-    const dur = this.isOutdoor ? 140 : cfg.shiftDuration;
+    const dur = this.isOutdoor
+      ? this.outdoorAutoDayDuration
+      : this.isLongRoad
+        ? 9999
+        : cfg.shiftDuration;
     this.state.shiftDuration = dur;
     this.state.timeRemaining = dur;
   }
@@ -336,36 +453,59 @@ export class LibraryGameEngine {
     mode?: GameMode;
     p1Character?: CharacterId;
     p2Character?: CharacterId;
+    longRoadVehicle?: LongRoadVehicleKind;
   }) {
     const room = options?.gameRoom ?? this.state.gameRoom ?? 'rumah_buku';
     const diff = options?.difficulty ?? this.state.difficulty;
     const mode = options?.mode ?? this.state.mode;
     const p1Char = options?.p1Character ?? this.state.players[0]?.characterId ?? 'rama';
     const p2Char = options?.p2Character ?? this.state.players[1]?.characterId ?? 'nona';
+    if (options?.longRoadVehicle) {
+      this.selectedLongRoadVehicle = options.longRoadVehicle;
+    }
 
-    this.state = this.createInitialState(room, diff, mode, 'PLAYING', p1Char, p2Char);
+    this.state = this.createInitialState(
+      room,
+      diff,
+      mode,
+      'PLAYING',
+      p1Char,
+      p2Char,
+      this.selectedLongRoadVehicle,
+    );
     this.manualMoveTargets = {p1: null, p2: null};
     this.analogMoveByPlayer = {p1: {vx: 0, vy: 0}, p2: {vx: 0, vy: 0}};
     this.pressedKeysByPlayer = {p1: new Set(), p2: new Set()};
     this.nightAnnounced = false;
+    this.longRoadNitroBurstTimer = 0;
+    this.longRoadTrafficTimer = 1.4;
 
-    // Calm, uncrowded opening regardless of difficulty
     this.customerSpawnTimer = 3.4;
     this.visitorSpawnTimer = 2.6;
     this.messSpawnTimer = 11.5;
 
     this.state.players[0].speechBubble =
       room === 'outdoor'
-        ? 'Liburan alam terbuka! Ayo mancing & kemah!'
-        : room === 'rumah_masak'
-          ? 'Selamat pagi! Dapur & Drive-Thru dibuka.'
-          : 'Selamat pagi! Perpustakaan dibuka.';
-    this.state.players[0].speechTimer = 2.4;
-    if (room !== 'outdoor') {
+        ? 'Waspada Zombie! Craft senjata & jelajah!'
+        : room === 'long_road'
+          ? 'Start dari depan rumah! Gas penuh!'
+          : room === 'rumah_masak'
+            ? 'Selamat pagi! Dapur & Drive-Thru dibuka.'
+            : 'Selamat pagi! Perpustakaan dibuka.';
+    this.state.players[0].speechTimer = 2.6;
+    if (room === 'rumah_buku' || room === 'rumah_masak') {
       this.spawnVisitor('READER');
     }
     if (room === 'rumah_masak') {
       this.spawnCustomer('drivethru');
+    }
+    if (room === 'outdoor' && this.state.outdoor) {
+      this.spawnOutdoorZombie();
+      this.spawnOutdoorZombie();
+    }
+    if (room === 'long_road' && this.state.longRoad) {
+      this.spawnLongRoadTraffic(210);
+      this.spawnLongRoadTraffic(360);
     }
   }
 
@@ -373,7 +513,7 @@ export class LibraryGameEngine {
     const nextShift = this.state.shift + 1;
     const cfg = DIFFICULTY_CONFIG[this.state.difficulty];
     const duration = this.isOutdoor
-      ? 140
+      ? this.outdoorAutoDayDuration
       : cfg.shiftDuration + Math.min(25, (nextShift - 1) * 5);
     const p1Char = this.state.players[0]?.characterId ?? 'rama';
     const p2Char = this.state.players[1]?.characterId ?? 'nona';
@@ -406,7 +546,7 @@ export class LibraryGameEngine {
       this.state.players.push(createLibrarian('p2', p2Char, p2Pos));
     }
     this.state.players[0].speechBubble = this.isOutdoor
-      ? `Hari Libur #${nextShift} dimulai!`
+      ? `Hari Survival #${nextShift}!`
       : `Shift ${nextShift} dimulai!`;
     this.state.players[0].speechTimer = 2.0;
 
@@ -420,7 +560,7 @@ export class LibraryGameEngine {
     this.customerSpawnTimer = 3.2;
     this.visitorSpawnTimer = 2.4;
     this.messSpawnTimer = 10.0;
-    if (!this.isOutdoor) {
+    if (this.state.gameRoom === 'rumah_buku' || this.isMasak) {
       this.spawnVisitor('READER');
     }
     if (this.isMasak) {
@@ -446,6 +586,7 @@ export class LibraryGameEngine {
       'TITLE_MENU',
       p1Char,
       p2Char,
+      this.selectedLongRoadVehicle,
     );
     this.pressedKeysByPlayer = {p1: new Set(), p2: new Set()};
     this.analogMoveByPlayer = {p1: {vx: 0, vy: 0}, p2: {vx: 0, vy: 0}};
@@ -497,14 +638,228 @@ export class LibraryGameEngine {
     }
   }
 
+  // ---- OUTDOOR WEAPON CRAFTING, VEHICLE, BASE & COMBAT ----
+
+  public craftWeapon(playerId: PlayerSlotId, weaponId: WeaponId): boolean {
+    if (!this.isOutdoor || !this.state.outdoor) return false;
+    const lib = this.getPlayer(playerId);
+    const recipe = WEAPON_CATALOG[weaponId];
+    if (!lib || !recipe || weaponId === 'tangan') return false;
+
+    const outdoor = this.state.outdoor;
+    if (outdoor.unlockedWeapons.includes(weaponId)) {
+      lib.equippedWeapon = weaponId;
+      this.setLibrarianSpeech(lib, `Pakai ${recipe.name}`, 1.6);
+      return true;
+    }
+
+    const entries = Object.entries(recipe.cost) as Array<[keyof typeof outdoor.materials, number]>;
+    const hasEnough = entries.every(([mat, amt]) => (outdoor.materials[mat] ?? 0) >= amt);
+    if (!hasEnough) {
+      this.addFeedback(lib.x, lib.y - 38, 'Bahan Crafting Belum Cukup!', 'warning');
+      return false;
+    }
+
+    for (const [mat, amt] of entries) {
+      outdoor.materials[mat] = Math.max(0, outdoor.materials[mat] - amt);
+    }
+
+    outdoor.unlockedWeapons.push(weaponId);
+    lib.equippedWeapon = weaponId;
+    outdoor.camp.craftsDone += 1;
+    this.addScore(220);
+    this.advanceOutdoorQuest('craft');
+    this.setLibrarianSpeech(lib, `Rakit: ${recipe.name}!`, 2.0);
+    this.addFeedback(lib.x, lib.y - 44, `+220 Craft: ${recipe.name}!`, 'positive');
+    this.addParticleBurst(lib.x, lib.y, 'tidy');
+    return true;
+  }
+
+  public equipWeapon(playerId: PlayerSlotId, weaponId: WeaponId) {
+    if (!this.isOutdoor || !this.state.outdoor) return;
+    const lib = this.getPlayer(playerId);
+    if (!lib) return;
+    if (weaponId === 'tangan' || this.state.outdoor.unlockedWeapons.includes(weaponId)) {
+      lib.equippedWeapon = weaponId;
+      this.setLibrarianSpeech(lib, `Senjata: ${WEAPON_CATALOG[weaponId].name}`, 1.4);
+    }
+  }
+
+  public toggleEnterBase(playerId: PlayerSlotId, enter?: boolean) {
+    if (!this.isOutdoor || !this.state.outdoor) return;
+    const lib = this.getPlayer(playerId);
+    if (!lib) return;
+
+    const wantEnter = enter !== undefined ? enter : !lib.insideBase;
+    if (wantEnter) {
+      if (lib.drivingCar) {
+        this.toggleOutdoorCar(playerId);
+      }
+      lib.activeTask = null;
+      this.manualMoveTargets[lib.id] = null;
+      lib.insideBase = true;
+      lib.x = OUTDOOR_TENT_POS.x;
+      lib.y = OUTDOOR_TENT_POS.y + 42;
+      this.setLibrarianSpeech(lib, 'Masuk Base Tenda', 1.4);
+    } else {
+      lib.insideBase = false;
+      lib.x = OUTDOOR_TENT_POS.x;
+      lib.y = OUTDOOR_TENT_POS.y + 62;
+      this.setLibrarianSpeech(lib, 'Keluar Base', 1.2);
+    }
+  }
+
+  public restInBase(playerId: PlayerSlotId) {
+    if (!this.isOutdoor || !this.state.outdoor) return;
+    const lib = this.getPlayer(playerId);
+    if (!lib) return;
+    const healed = Math.min(lib.maxHp - lib.hp, 45);
+    lib.hp = Math.min(lib.maxHp, lib.hp + 45);
+    this.addFeedback(lib.x, lib.y - 34, healed > 0 ? `+${healed} HP Pulih!` : 'HP Penuh!', 'positive');
+    this.setLibrarianSpeech(lib, 'Segar kembali!', 1.5);
+  }
+
+  public repairBase(playerId: PlayerSlotId) {
+    if (!this.isOutdoor || !this.state.outdoor) return;
+    const outdoor = this.state.outdoor;
+    const lib = this.getPlayer(playerId);
+    if (!lib) return;
+    if (outdoor.camp.baseHp >= outdoor.camp.baseMaxHp) {
+      this.addFeedback(OUTDOOR_TENT_POS.x, OUTDOOR_TENT_POS.y - 45, 'Pertahanan Base Penuh!', 'neutral');
+      return;
+    }
+    if (outdoor.materials.kayu < 2) {
+      this.addFeedback(OUTDOOR_TENT_POS.x, OUTDOOR_TENT_POS.y - 45, 'Butuh 2 Kayu untuk Perbaiki!', 'warning');
+      return;
+    }
+    outdoor.materials.kayu -= 2;
+    outdoor.camp.baseHp = Math.min(outdoor.camp.baseMaxHp, outdoor.camp.baseHp + 60);
+    this.addScore(110);
+    this.addFeedback(OUTDOOR_TENT_POS.x, OUTDOOR_TENT_POS.y - 48, '+60 HP Base Diperkuat!', 'positive');
+    this.addParticleBurst(OUTDOOR_TENT_POS.x, OUTDOOR_TENT_POS.y, 'tidy');
+  }
+
+  public toggleOutdoorCar(playerId: PlayerSlotId) {
+    if (!this.isOutdoor || !this.state.outdoor) return;
+    const outdoor = this.state.outdoor;
+    const lib = this.getPlayer(playerId);
+    if (!lib) return;
+
+    if (lib.drivingCar) {
+      lib.drivingCar = false;
+      if (outdoor.car.driverId === lib.id) {
+        outdoor.car.driverId = null;
+        outdoor.car.speed = 0;
+      }
+      const exitPos = this.clampPlayerPos(outdoor.car.x - 42, outdoor.car.y + 42);
+      lib.x = exitPos.x;
+      lib.y = exitPos.y;
+      this.setLibrarianSpeech(lib, 'Turun dari Mobil', 1.3);
+      return;
+    }
+
+    if (outdoor.car.driverId !== null) {
+      this.setLibrarianSpeech(lib, 'Mobil sedang dikemudikan!', 1.4);
+      return;
+    }
+
+    if (dist(lib.x, lib.y, outdoor.car.x, outdoor.car.y) > 175) {
+      this.setLibrarianSpeech(lib, 'Dekati Mobil dulu!', 1.4);
+      return;
+    }
+
+    lib.insideBase = false;
+    lib.activeTask = null;
+    this.manualMoveTargets[lib.id] = null;
+    lib.drivingCar = true;
+    outdoor.car.driverId = lib.id;
+    lib.x = outdoor.car.x;
+    lib.y = outdoor.car.y;
+    this.setLibrarianSpeech(lib, 'Jalan-jalan naik Mobil!', 1.7);
+    this.addFeedback(outdoor.car.x, outdoor.car.y - 44, 'Mengemudi Mobil!', 'positive');
+  }
+
+  public attackZombie(playerId: PlayerSlotId, zombieId?: string): boolean {
+    if (!this.isOutdoor || !this.state.outdoor) return false;
+    const lib = this.getPlayer(playerId);
+    if (!lib || lib.insideBase || lib.attackCooldown > 0) return false;
+
+    const outdoor = this.state.outdoor;
+    const weapon = WEAPON_CATALOG[lib.equippedWeapon] ?? WEAPON_CATALOG.tangan;
+
+    const target = zombieId
+      ? outdoor.zombies.find((z) => z.id === zombieId)
+      : outdoor.zombies
+          .filter((z) => dist(lib.x, lib.y, z.x, z.y) <= weapon.range)
+          .sort((a, b) => dist(lib.x, lib.y, a.x, a.y) - dist(lib.x, lib.y, b.x, b.y))[0];
+
+    if (!target) return false;
+    const d = dist(lib.x, lib.y, target.x, target.y);
+    if (d > weapon.range + 16) return false;
+
+    lib.facing = target.x < lib.x ? 'left' : 'right';
+    lib.attackCooldown = weapon.cooldown;
+    lib.attackAnimTimer = 0.24;
+
+    this.damageZombie(target, weapon.damage, weapon.knockback, lib.x, lib.y, lib);
+    return true;
+  }
+
+  private damageZombie(
+    z: OutdoorZombie,
+    damage: number,
+    knockback: number,
+    srcX: number,
+    srcY: number,
+    attacker?: LibrarianState,
+  ) {
+    if (!this.state.outdoor) return;
+    z.hp -= damage;
+    z.hitFlash = 0.22;
+    const d = Math.max(1, dist(srcX, srcY, z.x, z.y));
+    const nx = this.clampPlayerPos(
+      z.x + ((z.x - srcX) / d) * knockback,
+      z.y + ((z.y - srcY) / d) * knockback,
+    );
+    z.x = nx.x;
+    z.y = nx.y;
+
+    this.addParticleBurst(z.x, z.y - 8, 'catch');
+    this.addFeedback(z.x, z.y - 34, `-${damage} HP`, 'warning');
+
+    if (z.hp <= 0) {
+      this.state.outdoor.zombies = this.state.outdoor.zombies.filter((item) => item.id !== z.id);
+      this.state.outdoor.camp.zombiesDefeated += 1;
+      this.bumpCombo();
+      const pts = Math.round((z.kind === 'brute' ? 240 : 145) * this.comboBonusMultiplier());
+      this.addScore(pts);
+      this.advanceOutdoorQuest('zombie');
+
+      // Material drop from defeated zombie
+      const roll = Math.random();
+      if (roll < 0.45) {
+        this.state.outdoor.materials.besi += 1;
+        this.addFeedback(z.x, z.y - 44, `+${pts} +1 Besi!`, 'positive');
+      } else if (roll < 0.8) {
+        this.state.outdoor.materials.tali += 1;
+        this.addFeedback(z.x, z.y - 44, `+${pts} +1 Tali!`, 'positive');
+      } else {
+        this.addFeedback(z.x, z.y - 44, `+${pts} Zombie Kalah!`, 'positive');
+      }
+      if (attacker) {
+        this.setLibrarianSpeech(attacker, 'Kena telak!', 1.2);
+      }
+    }
+  }
+
   private clampPlayerPos(x: number, y: number): {x: number; y: number} {
     if (this.isOutdoor) {
       let cx = clamp(x, 64, OUTDOOR_WIDTH - 64);
       const cy = clamp(y, 85, OUTDOOR_HEIGHT - 64);
-      // Allow standing on wooden pier (x: 335..520, y: 742..808) while preventing walking into deep lake water
-      const onPier = cx >= 335 && cy >= 742 && cy <= 808;
-      if (!onPier && cx < 448 && cy > 515 && cy < 1065) {
-        cx = 448;
+      // Allow standing on wooden pier (x: 345..540, y: 845..915) while keeping out of deep lake
+      const onPier = cx >= 345 && cy >= 845 && cy <= 915;
+      if (!onPier && cx < 485 && cy > 545 && cy < 1315) {
+        cx = 485;
       }
       return {x: cx, y: cy};
     }
@@ -517,17 +872,21 @@ export class LibraryGameEngine {
 
   public handleFloorClick(playerId: PlayerSlotId, x: number, y: number) {
     if (this.state.phase !== 'PLAYING') return;
+    if (this.isLongRoad) {
+      this.triggerNearestInteraction(playerId);
+      return;
+    }
     const lib = this.getPlayer(playerId);
-    if (!lib) return;
+    if (!lib || lib.insideBase) return;
     lib.activeTask = null;
     this.manualMoveTargets[lib.id] = this.clampPlayerPos(x, y);
   }
 
   public handleShelfClick(playerId: PlayerSlotId, shelfId: GenreId) {
-    if (this.state.phase !== 'PLAYING') return;
+    if (this.state.phase !== 'PLAYING' || this.isLongRoad) return;
     const lib = this.getPlayer(playerId);
     const shelf = SHELF_MAP[shelfId];
-    if (!lib || !shelf) return;
+    if (!lib || !shelf || lib.insideBase) return;
 
     this.manualMoveTargets[lib.id] = null;
     const hasMessNearShelf = this.state.messPiles.some((m) => m.shelfId === shelfId);
@@ -545,7 +904,7 @@ export class LibraryGameEngine {
   }
 
   public handleCounterOrCustomerClick(playerId: PlayerSlotId, customerId?: string) {
-    if (this.state.phase !== 'PLAYING') return;
+    if (this.state.phase !== 'PLAYING' || this.isLongRoad || this.isOutdoor) return;
     const lib = this.getPlayer(playerId);
     if (!lib) return;
     this.manualMoveTargets[lib.id] = null;
@@ -611,7 +970,7 @@ export class LibraryGameEngine {
   }
 
   public handleMessClick(playerId: PlayerSlotId, messId: string) {
-    if (this.state.phase !== 'PLAYING') return;
+    if (this.state.phase !== 'PLAYING' || this.isLongRoad || this.isOutdoor) return;
     const lib = this.getPlayer(playerId);
     const mess = this.state.messPiles.find((m) => m.id === messId);
     if (!lib || !mess) return;
@@ -628,13 +987,40 @@ export class LibraryGameEngine {
   }
 
   public handleVisitorClick(playerId: PlayerSlotId, visitorId: string) {
-    if (this.state.phase !== 'PLAYING') return;
+    if (this.state.phase !== 'PLAYING' || this.isLongRoad) return;
     const lib = this.getPlayer(playerId);
-    if (!lib) return;
+    if (!lib || lib.insideBase) return;
+
     if (this.isOutdoor && this.state.outdoor) {
-      // Handle Outdoor wildlife hunting or node clicks via visitor/shelf/mess bridges
+      if (visitorId === 'outdoor-car') {
+        if (dist(lib.x, lib.y, this.state.outdoor.car.x, this.state.outdoor.car.y) < 165) {
+          this.toggleOutdoorCar(lib.id);
+        } else {
+          this.manualMoveTargets[lib.id] = {
+            x: this.state.outdoor.car.x,
+            y: this.state.outdoor.car.y,
+          };
+          this.setLibrarianSpeech(lib, 'Menuju Mobil...', 1.2);
+        }
+        return;
+      }
+
+      const zomb = this.state.outdoor.zombies.find((z) => z.id === visitorId);
+      if (zomb) {
+        if (lib.drivingCar) return;
+        const weapon = WEAPON_CATALOG[lib.equippedWeapon] ?? WEAPON_CATALOG.tangan;
+        if (dist(lib.x, lib.y, zomb.x, zomb.y) <= weapon.range + 16) {
+          this.attackZombie(lib.id, zomb.id);
+        } else {
+          this.manualMoveTargets[lib.id] = {x: zomb.x, y: zomb.y};
+          this.setLibrarianSpeech(lib, 'Serang Zombie!', 1.2);
+        }
+        return;
+      }
+
       const wild = this.state.outdoor.wildlife.find((w) => w.id === visitorId && w.state === 'ROAMING');
       if (wild) {
+        if (lib.drivingCar) return;
         this.manualMoveTargets[lib.id] = null;
         lib.activeTask = {
           type: 'HUNT',
@@ -699,11 +1085,24 @@ export class LibraryGameEngine {
     if (this.state.phase !== 'PLAYING' || !this.isOutdoor || !this.state.outdoor) return;
     const lib = this.getPlayer(playerId);
     const node = this.state.outdoor.nodes.find((n) => n.id === nodeId);
-    if (!lib || !node) return;
+    if (!lib || !node || lib.drivingCar) return;
     this.manualMoveTargets[lib.id] = null;
 
     if (node.cooldown > 0) {
-      this.setLibrarianSpeech(lib, 'Sedang tumbuh kembali...', 1.3);
+      this.setLibrarianSpeech(lib, 'Sedang pulih...', 1.2);
+      return;
+    }
+
+    if (node.kind === 'tent_base') {
+      lib.activeTask = {
+        type: 'ENTER_BASE',
+        targetId: node.id,
+        targetX: node.interactX,
+        targetY: node.interactY,
+        duration: 0.2,
+        elapsed: 0,
+        label: 'Masuk Base Tenda',
+      };
       return;
     }
 
@@ -721,6 +1120,7 @@ export class LibraryGameEngine {
     } else if (
       node.kind === 'forage_wood' ||
       node.kind === 'forage_stone' ||
+      node.kind === 'forage_iron' ||
       node.kind === 'forage_herb'
     ) {
       lib.activeTask = {
@@ -770,7 +1170,46 @@ export class LibraryGameEngine {
     const lib = this.getPlayer(playerId);
     if (!lib) return;
 
+    if (this.isLongRoad && this.state.longRoad) {
+      if (this.state.longRoad.nitro >= 8) {
+        this.longRoadNitroBurstTimer = 1.65;
+        this.addFeedback(BOARD_WIDTH / 2, BOARD_HEIGHT * 0.68, 'NITRO BOOST!', 'positive');
+      } else {
+        this.addFeedback(BOARD_WIDTH / 2, BOARD_HEIGHT * 0.68, 'Nitro Sedang Isi Ulang!', 'warning');
+      }
+      return;
+    }
+
     if (this.isOutdoor && this.state.outdoor) {
+      if (lib.drivingCar) {
+        this.toggleOutdoorCar(lib.id);
+        return;
+      }
+
+      if (lib.insideBase) {
+        this.toggleEnterBase(lib.id, false);
+        return;
+      }
+
+      const weapon = WEAPON_CATALOG[lib.equippedWeapon] ?? WEAPON_CATALOG.tangan;
+      const nearZombie = this.state.outdoor.zombies
+        .filter((z) => dist(lib.x, lib.y, z.x, z.y) <= weapon.range + 16)
+        .sort((a, b) => dist(lib.x, lib.y, a.x, a.y) - dist(lib.x, lib.y, b.x, b.y))[0];
+
+      if (nearZombie) {
+        this.attackZombie(lib.id, nearZombie.id);
+        return;
+      }
+
+      // Check car nearby
+      if (
+        this.state.outdoor.car.driverId === null &&
+        dist(lib.x, lib.y, this.state.outdoor.car.x, this.state.outdoor.car.y) < 130
+      ) {
+        this.toggleOutdoorCar(lib.id);
+        return;
+      }
+
       const nearWild = this.state.outdoor.wildlife
         .filter((w) => w.state === 'ROAMING' && dist(lib.x, lib.y, w.x, w.y) < 155)
         .sort((a, b) => dist(lib.x, lib.y, a.x, a.y) - dist(lib.x, lib.y, b.x, b.y))[0];
@@ -860,7 +1299,18 @@ export class LibraryGameEngine {
     const dt = Math.min(dtRaw, 0.1);
     const cfg = DIFFICULTY_CONFIG[this.state.difficulty];
 
-    // 1. Shift Timer & Day/Night Cycle
+    // Special continuous open loop for Long Road & Outdoor
+    if (this.isLongRoad && this.state.longRoad) {
+      this.tickLongRoad(dt);
+      return;
+    }
+
+    if (this.isOutdoor && this.state.outdoor) {
+      this.tickOutdoorSurvival(dt);
+      return;
+    }
+
+    // 1. Shift Timer & Day/Night Cycle for Rumah Buku & Rumah Masak
     this.state.timeRemaining = Math.max(0, this.state.timeRemaining - dt);
     const progress = clamp(
       1 - this.state.timeRemaining / Math.max(1, this.state.shiftDuration),
@@ -875,19 +1325,15 @@ export class LibraryGameEngine {
     if (dayPhase === 'MALAM' && !this.nightAnnounced) {
       this.nightAnnounced = true;
       this.addFeedback(
-        this.isOutdoor ? 900 : BOARD_WIDTH / 2,
-        this.isOutdoor ? 420 : 140,
-        this.isOutdoor
-          ? 'Malam Berbintang! Hangatkan Diri di Api Unggun!'
-          : this.isMasak
-            ? 'Malam Tiba! Jam Ramai Makan Malam & Drive-Thru!'
-            : 'Malam Tiba! Waspada Pencuri Koleksi!',
+        BOARD_WIDTH / 2,
+        140,
+        this.isMasak
+          ? 'Malam Tiba! Jam Ramai Makan Malam & Drive-Thru!'
+          : 'Malam Tiba! Waspada Pencuri Koleksi!',
         'warning',
       );
-      if (!this.isOutdoor) {
-        this.addParticleBurst(this.entrancePos.x, this.entrancePos.y - 20, 'alert');
-        this.visitorSpawnTimer = Math.min(this.visitorSpawnTimer, 1.5);
-      }
+      this.addParticleBurst(this.entrancePos.x, this.entrancePos.y - 20, 'alert');
+      this.visitorSpawnTimer = Math.min(this.visitorSpawnTimer, 1.5);
     }
 
     if (this.state.timeRemaining <= 0) {
@@ -902,24 +1348,11 @@ export class LibraryGameEngine {
       }
     }
 
-    if (this.isOutdoor) {
-      this.updateOutdoorWorld(dt);
-      for (const lib of this.state.players) {
-        this.updateLibrarian(lib, dt);
-      }
-      const now = Date.now();
-      this.state.feedbacks = this.state.feedbacks.filter((f) => now - f.createdAt < 1150);
-      this.state.particleBursts = this.state.particleBursts.filter((p) => now - p.createdAt < 900);
-      return;
-    }
-
-    // Gradual pacing ramp: starts calm (0.55x) and builds steadily up to ~1.12x
     const coopBoost = this.state.mode !== 'solo' ? 1.18 : 1.0;
     const shiftEscalation = 1 + (this.state.shift - 1) * 0.12;
     const gradualWave = 0.55 + progress * 0.58;
     const spawnPace = gradualWave * shiftEscalation * coopBoost;
 
-    // 2. Spawners
     this.customerSpawnTimer -= dt * spawnPace;
     if (this.customerSpawnTimer <= 0) {
       if (this.isMasak) {
@@ -941,7 +1374,6 @@ export class LibraryGameEngine {
 
     this.visitorSpawnTimer -= dt * spawnPace;
     if (this.visitorSpawnTimer <= 0) {
-      // Thieves ONLY exist in Rumah Buku at Night (MALAM)! Never in Rumah Masak or Outdoor.
       const isThief =
         !this.isMasak &&
         this.state.dayPhase === 'MALAM' &&
@@ -959,18 +1391,13 @@ export class LibraryGameEngine {
       this.messSpawnTimer = cfg.messInterval * (0.9 + Math.random() * 0.3);
     }
 
-    // 3. Update All Active Players
     for (const lib of this.state.players) {
       this.updateLibrarian(lib, dt);
     }
 
-    // 4. Update Customers (Kasir & Drive-Thru)
     this.updateCustomers(dt, cfg.patienceDrain * (1 + (this.state.shift - 1) * 0.1));
-
-    // 5. Update Visitors
     this.updateVisitors(dt, cfg.noiseChance * (0.75 + progress * 0.45));
 
-    // 6. Mess age & Metrics
     for (const mess of this.state.messPiles) {
       mess.age += dt;
     }
@@ -981,12 +1408,10 @@ export class LibraryGameEngine {
     const targetOrder = clamp(100 - this.state.messPiles.length * 16, 10, 100);
     this.state.orderliness += (targetOrder - this.state.orderliness) * Math.min(1, dt * 3);
 
-    // 7. Prune old feedbacks & particle bursts
     const now = Date.now();
     this.state.feedbacks = this.state.feedbacks.filter((f) => now - f.createdAt < 1150);
     this.state.particleBursts = this.state.particleBursts.filter((p) => now - p.createdAt < 900);
 
-    // 8. Check Game Over
     if (this.state.reputation <= 0) {
       this.state.reputation = 0;
       this.state.phase = 'GAME_OVER';
@@ -998,12 +1423,460 @@ export class LibraryGameEngine {
     }
   }
 
+  private tickOutdoorSurvival(dt: number) {
+    const world = this.state.outdoor!;
+    // 1. Automatic Continuous Day Cycle (wraps seamlessly into next Hari & Wave)
+    this.state.dayProgress += dt / this.outdoorAutoDayDuration;
+    if (this.state.dayProgress >= 1) {
+      this.state.dayProgress -= 1;
+      this.state.shift += 1;
+      world.camp.wave += 1;
+      this.nightAnnounced = false;
+      this.addScore(180);
+      this.addFeedback(
+        OUTDOOR_TENT_POS.x,
+        OUTDOOR_TENT_POS.y - 60,
+        `Hari ${this.state.shift} · Wave Zombie ${world.camp.wave}!`,
+        'positive',
+      );
+    }
+    this.state.timeRemaining = Math.max(
+      0,
+      Math.round((1 - this.state.dayProgress) * this.outdoorAutoDayDuration),
+    );
+    const {dayPhase, clockLabel} = computeDayTime(this.state.dayProgress);
+    this.state.dayPhase = dayPhase;
+    this.state.clockLabel = clockLabel;
+
+    if (dayPhase === 'MALAM' && !this.nightAnnounced) {
+      this.nightAnnounced = true;
+      this.addFeedback(
+        OUTDOOR_TENT_POS.x,
+        OUTDOOR_TENT_POS.y - 52,
+        'Malam Tiba! Gelombang Zombie Meningkat!',
+        'warning',
+      );
+    }
+
+    // 2. Automatic Dynamic Weather Cycle
+    world.weatherTimer -= dt;
+    if (world.weatherTimer <= 0) {
+      const idx = WEATHER_CYCLE.indexOf(world.weather);
+      const nextWeather: WeatherType = WEATHER_CYCLE[(idx + 1) % WEATHER_CYCLE.length];
+      world.weather = nextWeather;
+      world.weatherTimer = 28 + Math.random() * 14;
+      this.addFeedback(
+        this.state.players[0]?.x ?? OUTDOOR_TENT_POS.x,
+        (this.state.players[0]?.y ?? OUTDOOR_TENT_POS.y) - 54,
+        `Cuaca: ${WEATHER_LABELS[nextWeather]}`,
+        nextWeather === 'BADAI' ? 'warning' : 'neutral',
+      );
+    }
+    const targetIntensity =
+      world.weather === 'BADAI'
+        ? 1
+        : world.weather === 'HUJAN'
+          ? 0.72
+          : world.weather === 'KABUT'
+            ? 0.55
+            : world.weather === 'BERAWAN'
+              ? 0.35
+              : 0;
+    world.weatherIntensity += (targetIntensity - world.weatherIntensity) * Math.min(1, dt * 1.5);
+    if (world.weather === 'BADAI') {
+      if (world.lightningFlash > 0) {
+        world.lightningFlash = Math.max(0, world.lightningFlash - dt * 2.4);
+      } else if (Math.random() < dt * 0.22) {
+        world.lightningFlash = 0.9;
+      }
+    } else {
+      world.lightningFlash = 0;
+    }
+
+    if (this.state.comboTimer > 0) {
+      this.state.comboTimer -= dt;
+      if (this.state.comboTimer <= 0) this.state.combo = 1;
+    }
+
+    // 3. Update World Nodes, Wildlife & Exploration Car + Players
+    this.updateOutdoorWorld(dt);
+    for (const lib of this.state.players) {
+      this.updateLibrarian(lib, dt);
+    }
+
+    // 4. Zombie Spawner & AI (intensifies at Dusk/Malam & Storm)
+    const nightMult = dayPhase === 'MALAM' ? 1.6 : dayPhase === 'SORE' ? 1.25 : 0.85;
+    const weatherMult = world.weather === 'BADAI' ? 1.25 : 1;
+    const maxZombies = Math.min(16, 4 + world.camp.wave * 2);
+    world.zombieSpawnTimer -= dt * nightMult * weatherMult;
+    if (world.zombieSpawnTimer <= 0) {
+      if (world.zombies.length < maxZombies) {
+        this.spawnOutdoorZombie();
+      }
+      const baseInt =
+        this.state.difficulty === 'sibuk' ? 5.2 : this.state.difficulty === 'santai' ? 8.5 : 6.8;
+      world.zombieSpawnTimer = Math.max(2.6, baseInt - world.camp.wave * 0.35);
+    }
+
+    this.updateOutdoorZombies(dt);
+
+    const now = Date.now();
+    this.state.feedbacks = this.state.feedbacks.filter((f) => now - f.createdAt < 1150);
+    this.state.particleBursts = this.state.particleBursts.filter((p) => now - p.createdAt < 900);
+
+    // 5. Game Over Check (Base destroyed or all players down)
+    const allDown = this.state.players.every((p) => p.hp <= 0);
+    if (world.camp.baseHp <= 0 || allDown) {
+      world.camp.baseHp = Math.max(0, world.camp.baseHp);
+      this.state.phase = 'GAME_OVER';
+      this.state.lastIncident =
+        world.camp.baseHp <= 0
+          ? 'Base Tenda jebol diserbu gelombang zombie!'
+          : 'Rama & Nona kehabisan tenaga saat bertahan dari zombie!';
+      if (this.state.score > this.state.highScore) {
+        this.state.highScore = this.state.score;
+        saveHighScore(this.state.gameRoom, this.state.highScore);
+      }
+    }
+  }
+
+  private spawnOutdoorZombie() {
+    const world = this.state.outdoor;
+    if (!world) return;
+    // Spawn around outer forest rim away from camp
+    const edge = Math.floor(Math.random() * 4);
+    let sx = 2400;
+    let sy = 800;
+    if (edge === 0) {
+      sx = 620 + Math.random() * 1750;
+      sy = 110;
+    } else if (edge === 1) {
+      sx = 2480;
+      sy = 160 + Math.random() * 1280;
+    } else if (edge === 2) {
+      sx = 620 + Math.random() * 1750;
+      sy = 1490;
+    } else {
+      sx = 560;
+      sy = 180 + Math.random() * 300;
+    }
+
+    const roll = Math.random();
+    const kind: OutdoorZombie['kind'] =
+      roll < 0.22 && world.camp.wave >= 2 ? 'brute' : roll < 0.56 ? 'runner' : 'walker';
+    const scale = 1 + (world.camp.wave - 1) * 0.14;
+    const hp = Math.round((kind === 'brute' ? 120 : kind === 'runner' ? 42 : 60) * scale);
+    const speed = kind === 'runner' ? 118 : kind === 'brute' ? 58 : 78;
+    const damage = kind === 'brute' ? 18 : kind === 'runner' ? 9 : 12;
+    const name =
+      kind === 'brute' ? 'Zombie Kebal' : kind === 'runner' ? 'Zombie Pelari' : 'Zombie Hutan';
+
+    world.zombies.push({
+      id: this.nextId('zomb'),
+      kind,
+      name,
+      x: sx,
+      y: sy,
+      hp,
+      maxHp: hp,
+      speed,
+      damage,
+      facing: sx > OUTDOOR_TENT_POS.x ? 'left' : 'right',
+      attackCooldown: 0.8,
+      hitFlash: 0,
+    });
+  }
+
+  private updateOutdoorZombies(dt: number) {
+    const world = this.state.outdoor;
+    if (!world) return;
+
+    for (let i = world.zombies.length - 1; i >= 0; i--) {
+      const z = world.zombies[i];
+      if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - dt);
+      if (z.attackCooldown > 0) z.attackCooldown = Math.max(0, z.attackCooldown - dt);
+
+      // Check car ramming!
+      if (world.car.driverId && Math.abs(world.car.speed) > 150) {
+        if (dist(world.car.x, world.car.y, z.x, z.y) < 54) {
+          const driver = this.getPlayer(world.car.driverId);
+          this.damageZombie(z, 85, 95, world.car.x, world.car.y, driver);
+          world.car.speed *= 0.86;
+          continue;
+        }
+      }
+
+      // Target nearest exposed player or Tent Base
+      const exposedPlayers = this.state.players.filter((p) => !p.insideBase && p.hp > 0);
+      let targetX = OUTDOOR_TENT_POS.x;
+      let targetY = OUTDOOR_TENT_POS.y + 18;
+      let targetPlayer: LibrarianState | null = null;
+      let bestDist = dist(z.x, z.y, targetX, targetY) + 120; // slight preference for nearby players
+
+      for (const p of exposedPlayers) {
+        const d = dist(z.x, z.y, p.x, p.y);
+        if (d < bestDist && d < 540) {
+          bestDist = d;
+          targetX = p.x;
+          targetY = p.y;
+          targetPlayer = p;
+        }
+      }
+
+      const d = dist(z.x, z.y, targetX, targetY);
+      const reach = targetPlayer ? (targetPlayer.drivingCar ? 48 : 34) : 56;
+      if (d > reach) {
+        const dx = targetX - z.x;
+        const dy = targetY - z.y;
+        const next = this.clampPlayerPos(z.x + (dx / d) * z.speed * dt, z.y + (dy / d) * z.speed * dt);
+        z.x = next.x;
+        z.y = next.y;
+        if (dx < -1) z.facing = 'left';
+        if (dx > 1) z.facing = 'right';
+      } else if (z.attackCooldown <= 0) {
+        z.attackCooldown = 1.25;
+        if (targetPlayer) {
+          const actualDmg = targetPlayer.drivingCar ? Math.ceil(z.damage * 0.25) : z.damage;
+          targetPlayer.hp = Math.max(0, targetPlayer.hp - actualDmg);
+          this.addFeedback(targetPlayer.x, targetPlayer.y - 38, `-${actualDmg} HP!`, 'danger');
+          this.addParticleBurst(targetPlayer.x, targetPlayer.y, 'alert');
+        } else {
+          world.camp.baseHp = Math.max(0, world.camp.baseHp - z.damage);
+          this.addFeedback(
+            OUTDOOR_TENT_POS.x,
+            OUTDOOR_TENT_POS.y - 45,
+            `Base Diserang! -${z.damage}`,
+            'danger',
+          );
+          this.addParticleBurst(OUTDOOR_TENT_POS.x, OUTDOOR_TENT_POS.y, 'alert');
+        }
+      }
+    }
+  }
+
+  // ---- LONG ROAD (MOST WANTED CHASE POV) SIMULATION ----
+
+  private spawnLongRoadTraffic(distanceAhead: number) {
+    const lr = this.state.longRoad;
+    if (!lr) return;
+    const lanes = [-0.66, -0.22, 0.22, 0.66];
+    const lane = randomItem(lanes);
+    const kind = randomItem<LongRoadTrafficCar['kind']>(['sedan', 'suv', 'taxi', 'truck']);
+    const color =
+      kind === 'taxi'
+        ? '#facc15'
+        : randomItem(['#dc2626', '#2563eb', '#059669', '#e2e8f0', '#7c3aed', '#475569']);
+    lr.traffic.push({
+      id: this.nextId('trf'),
+      kind,
+      laneOffset: lane,
+      distanceZ: lr.distanceMeters + distanceAhead,
+      speedKmh: kind === 'truck' ? 82 : 95 + Math.random() * 35,
+      color,
+      passed: false,
+    });
+  }
+
+  private tickLongRoad(dt: number) {
+    const lr = this.state.longRoad!;
+    const spec = LONG_ROAD_VEHICLES[lr.vehicleKind];
+    lr.maxSpeedKmh = spec.topSpeedKmh;
+    if (lr.hitFlash > 0) lr.hitFlash = Math.max(0, lr.hitFlash - dt * 2.5);
+
+    // Automatic Day/Night & Weather Cycle along the long highway
+    this.state.dayProgress = (this.state.dayProgress + dt / 88) % 1;
+    const {dayPhase, clockLabel} = computeDayTime(this.state.dayProgress);
+    this.state.dayPhase = dayPhase;
+    this.state.clockLabel = clockLabel;
+
+    lr.weatherTimer -= dt;
+    if (lr.weatherTimer <= 0) {
+      const idx = WEATHER_CYCLE.indexOf(lr.weather);
+      lr.weather = WEATHER_CYCLE[(idx + 1) % WEATHER_CYCLE.length];
+      lr.weatherTimer = 30 + Math.random() * 12;
+    }
+
+    // Gather inputs from P1 (keyboard OR joystick)
+    const keys = this.pressedKeysByPlayer.p1;
+    const analog = this.analogMoveByPlayer.p1;
+
+    let steer = analog.vx;
+    let throttle = 0;
+    let brake = 0;
+
+    if (Math.abs(steer) < 0.12) steer = 0;
+    if (keys.has('a') || keys.has('arrowleft')) steer -= 1;
+    if (keys.has('d') || keys.has('arrowright')) steer += 1;
+    steer = clamp(steer, -1, 1);
+
+    if (analog.vy < -0.15) throttle = Math.min(1, Math.abs(analog.vy) * 1.15);
+    if (analog.vy > 0.22) brake = Math.min(1, analog.vy * 1.15);
+    if (keys.has('w') || keys.has('arrowup')) throttle = 1;
+    if (keys.has('s') || keys.has('arrowdown')) brake = 1;
+
+    // Gentle auto-roll on mobile when steering so thumb doesn't stall
+    if (throttle === 0 && brake === 0 && Math.abs(steer) > 0.15 && lr.speedKmh < 85) {
+      throttle = 0.55;
+    }
+
+    if (this.longRoadNitroBurstTimer > 0) {
+      this.longRoadNitroBurstTimer = Math.max(0, this.longRoadNitroBurstTimer - dt);
+    }
+    const wantNitro = (this.longRoadNitroBurstTimer > 0 || keys.has(' ') || keys.has('shift')) && lr.nitro > 1;
+    lr.nitroActive = wantNitro && lr.speedKmh > 30;
+    if (lr.nitroActive) {
+      lr.nitro = Math.max(0, lr.nitro - spec.nitroDrain * dt);
+      if (throttle < 0.85) throttle = 0.95;
+    } else {
+      lr.nitro = Math.min(100, lr.nitro + dt * 5.2);
+    }
+
+    const boostTop = lr.nitroActive ? spec.topSpeedKmh * spec.nitroPower : spec.topSpeedKmh;
+    const boostAccel = lr.nitroActive ? spec.accel * 1.55 : spec.accel;
+
+    if (throttle > 0) {
+      lr.speedKmh = Math.min(boostTop, lr.speedKmh + boostAccel * throttle * dt);
+    } else if (brake > 0) {
+      lr.speedKmh = Math.max(0, lr.speedKmh - 145 * brake * dt);
+    } else {
+      // Natural coasting drag
+      lr.speedKmh = Math.max(0, lr.speedKmh - 26 * dt);
+    }
+
+    // Off-shoulder rumble slowdown
+    const onShoulder = Math.abs(lr.playerX) > 0.94;
+    if (onShoulder && lr.speedKmh > 95) {
+      lr.speedKmh = Math.max(95, lr.speedKmh - 75 * dt);
+    }
+
+    const speedMps = (lr.speedKmh / 3.6) * 1.35; // arcade sensation scale
+    lr.distanceMeters += speedMps * dt;
+
+    // Automatic Procedural Track Geometry (curves & rolling hills)
+    const km = lr.distanceMeters / 1000;
+    const targetCurve =
+      km < 0.12
+        ? 0
+        : Math.sin(km * 3.1) * 0.62 + Math.cos(km * 1.35) * 0.38;
+    const targetHill =
+      km < 0.14
+        ? 0
+        : Math.sin(km * 2.4) * 0.52 + Math.cos(km * 0.9) * 0.25;
+    lr.trackCurve += (targetCurve - lr.trackCurve) * Math.min(1, dt * 2.5);
+    lr.trackHill += (targetHill - lr.trackHill) * Math.min(1, dt * 2.5);
+
+    // Steering + centrifugal pull on high-speed curves
+    const steerGrip = clamp(lr.speedKmh / 75, 0.25, 1.15);
+    const centrifugal = -lr.trackCurve * (lr.speedKmh / 240) * 0.42;
+    lr.playerX = clamp(
+      lr.playerX + (steer * spec.handling * steerGrip + centrifugal) * dt,
+      -1.08,
+      1.08,
+    );
+    lr.steerAngle += (steer - lr.steerAngle) * Math.min(1, dt * 10);
+
+    // Biome progression automatically
+    const loopKm = km % 4.4;
+    lr.biome =
+      km < 0.22
+        ? 'Depan Rumah'
+        : loopKm < 1.25
+          ? 'Jalan Hutan'
+          : loopKm < 2.35
+            ? 'Kota Pesisir'
+            : loopKm < 3.4
+              ? 'Jembatan Senja'
+              : 'Tol Malam';
+
+    // Score from distance & high speed
+    if (lr.speedKmh > 25) {
+      const gained = Math.round((speedMps * dt * (lr.nitroActive ? 1.8 : 1.0)) * 0.55);
+      if (gained > 0) this.addScore(gained);
+    }
+
+    // Update & Spawn Traffic Cars
+    this.longRoadTrafficTimer -= dt * (0.65 + lr.speedKmh / 180);
+    if (this.longRoadTrafficTimer <= 0 && lr.distanceMeters > 80) {
+      if (lr.traffic.length < 7) {
+        this.spawnLongRoadTraffic(270 + Math.random() * 90);
+      }
+      this.longRoadTrafficTimer = 0.85 + Math.random() * 0.8;
+    }
+
+    for (let i = lr.traffic.length - 1; i >= 0; i--) {
+      const t = lr.traffic[i];
+      const tMps = (t.speedKmh / 3.6) * 1.35;
+      t.distanceZ += tMps * dt;
+      const relZ = t.distanceZ - lr.distanceMeters;
+
+      // Collision check near player chase plane (relZ in -3..9)
+      if (relZ > -2 && relZ < 10.5) {
+        const dx = Math.abs(t.laneOffset - lr.playerX);
+        const hitWidth = lr.vehicleKind === 'motor' ? 0.24 : lr.vehicleKind === 'truck' ? 0.36 : 0.31;
+        if (dx < hitWidth) {
+          lr.hitFlash = 1;
+          lr.speedKmh *= lr.vehicleKind === 'truck' ? 0.76 : 0.52;
+          lr.playerX = clamp(
+            lr.playerX + (lr.playerX >= t.laneOffset ? 0.28 : -0.28),
+            -1.02,
+            1.02,
+          );
+          t.distanceZ -= 18;
+          this.state.combo = 1;
+          this.addFeedback(BOARD_WIDTH / 2, BOARD_HEIGHT * 0.42, 'Tabrakan! Kecepatan Turun', 'danger');
+          this.addParticleBurst(BOARD_WIDTH / 2, BOARD_HEIGHT * 0.65, 'alert');
+          continue;
+        }
+      }
+
+      // Near-miss overtake bonus!
+      if (!t.passed && relZ < -2) {
+        t.passed = true;
+        if (Math.abs(t.laneOffset - lr.playerX) < 0.55 && lr.speedKmh > 120) {
+          lr.nearMissCount += 1;
+          lr.nitro = Math.min(100, lr.nitro + 12);
+          this.bumpCombo();
+          const bonus = Math.round(120 * this.comboBonusMultiplier());
+          this.addScore(bonus);
+          this.addFeedback(
+            BOARD_WIDTH / 2,
+            BOARD_HEIGHT * 0.35,
+            `Salip Tipis! +${bonus} (+Nitro)`,
+            'positive',
+          );
+        }
+      }
+
+      if (relZ < -35 || relZ > 480) {
+        lr.traffic.splice(i, 1);
+      }
+    }
+
+    if (this.state.comboTimer > 0) {
+      this.state.comboTimer -= dt;
+      if (this.state.comboTimer <= 0) this.state.combo = 1;
+    }
+
+    const now = Date.now();
+    this.state.feedbacks = this.state.feedbacks.filter((f) => now - f.createdAt < 1150);
+    this.state.particleBursts = this.state.particleBursts.filter((p) => now - p.createdAt < 900);
+  }
+
   private updateLibrarian(lib: LibrarianState, dt: number) {
     if (lib.speechTimer > 0) {
       lib.speechTimer -= dt;
-      if (lib.speechTimer <= 0) {
-        lib.speechBubble = null;
-      }
+      if (lib.speechTimer <= 0) lib.speechBubble = null;
+    }
+    if (lib.attackCooldown > 0) {
+      lib.attackCooldown = Math.max(0, lib.attackCooldown - dt);
+    }
+    if (lib.attackAnimTimer > 0) {
+      lib.attackAnimTimer = Math.max(0, lib.attackAnimTimer - dt);
+    }
+
+    if (lib.insideBase) {
+      lib.isMoving = false;
+      return;
     }
 
     const analog = this.analogMoveByPlayer[lib.id];
@@ -1032,6 +1905,47 @@ export class LibraryGameEngine {
         if (keys.has('a') || keys.has('arrowleft')) kx -= 1;
         if (keys.has('d') || keys.has('arrowright')) kx += 1;
       }
+    }
+
+    // Driving Outdoor Exploration Car
+    if (this.isOutdoor && lib.drivingCar && this.state.outdoor) {
+      const car = this.state.outdoor.car;
+      if (kx !== 0 || ky !== 0) {
+        const mag = Math.max(1, Math.hypot(kx, ky));
+        const nx = kx / mag;
+        const ny = ky / mag;
+        const targetAng = Math.atan2(ny, nx);
+        // Smooth angular interpolation
+        let diff = targetAng - car.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        car.angle += diff * Math.min(1, dt * 8);
+        car.speed = Math.min(540, car.speed + 680 * dt);
+        const clamped = this.clampPlayerPos(
+          car.x + Math.cos(car.angle) * car.speed * dt,
+          car.y + Math.sin(car.angle) * car.speed * dt,
+        );
+        car.x = clamped.x;
+        car.y = clamped.y;
+        lib.x = car.x;
+        lib.y = car.y;
+        lib.facing = Math.cos(car.angle) < 0 ? 'left' : 'right';
+        lib.isMoving = true;
+      } else {
+        car.speed = Math.max(0, car.speed - 520 * dt);
+        if (car.speed > 5) {
+          const clamped = this.clampPlayerPos(
+            car.x + Math.cos(car.angle) * car.speed * dt,
+            car.y + Math.sin(car.angle) * car.speed * dt,
+          );
+          car.x = clamped.x;
+          car.y = clamped.y;
+          lib.x = car.x;
+          lib.y = car.y;
+        }
+        lib.isMoving = false;
+      }
+      return;
     }
 
     if (kx !== 0 || ky !== 0) {
@@ -1078,7 +1992,7 @@ export class LibraryGameEngine {
 
       const d = dist(lib.x, lib.y, lib.activeTask.targetX, lib.activeTask.targetY);
       const reachThreshold =
-        lib.activeTask.type === 'CATCH_THIEF' || lib.activeTask.type === 'HUNT' ? 42 : 28;
+        lib.activeTask.type === 'CATCH_THIEF' || lib.activeTask.type === 'HUNT' ? 42 : 30;
 
       if (d > reachThreshold) {
         const speed =
@@ -1308,6 +2222,11 @@ export class LibraryGameEngine {
         break;
       }
 
+      case 'ENTER_BASE': {
+        this.toggleEnterBase(lib.id, true);
+        break;
+      }
+
       case 'FISH': {
         if (!this.state.outdoor) break;
         if (lib.carriedBooks.length >= 4) {
@@ -1361,23 +2280,41 @@ export class LibraryGameEngine {
         if (!this.state.outdoor) break;
         const node = this.state.outdoor.nodes.find((n) => n.id === task.targetId);
         if (!node || node.cooldown > 0) break;
-        if (lib.carriedBooks.length >= 4) {
-          this.setLibrarianSpeech(lib, 'Tas penuh (maks 4)!', 1.7);
-          this.addFeedback(lib.x, lib.y - 36, 'Tas Alam Penuh!', 'warning');
-          break;
-        }
         node.cooldown = node.maxCooldown;
-        const item =
-          node.kind === 'forage_wood'
-            ? OUTDOOR_FORAGE_ITEMS.wood
-            : node.kind === 'forage_stone'
-              ? OUTDOOR_FORAGE_ITEMS.stone
-              : OUTDOOR_FORAGE_ITEMS.herb;
-        lib.carriedBooks.push(item);
-        const pts = 80;
+
+        let label = '';
+        if (node.kind === 'forage_wood') {
+          this.state.outdoor.materials.kayu += 2;
+          label = '+2 Kayu Rimba';
+        } else if (node.kind === 'forage_stone') {
+          this.state.outdoor.materials.batu += 2;
+          label = '+2 Batu Tajam';
+        } else if (node.kind === 'forage_iron') {
+          this.state.outdoor.materials.besi += 2;
+          label = '+2 Besi Rongsok';
+        } else {
+          this.state.outdoor.materials.herba += 1;
+          this.state.outdoor.materials.tali += 2;
+          label = '+1 Herba & +2 Tali';
+          if (lib.hp < lib.maxHp) {
+            lib.hp = Math.min(lib.maxHp, lib.hp + 15);
+          }
+        }
+
+        if (lib.carriedBooks.length < 4 && node.kind !== 'forage_iron') {
+          const item =
+            node.kind === 'forage_wood'
+              ? OUTDOOR_FORAGE_ITEMS.wood
+              : node.kind === 'forage_stone'
+                ? OUTDOOR_FORAGE_ITEMS.stone
+                : OUTDOOR_FORAGE_ITEMS.herb;
+          lib.carriedBooks.push(item);
+        }
+
+        const pts = 95;
         this.addScore(pts);
-        this.setLibrarianSpeech(lib, `Ambil ${item.title}`, 1.5);
-        this.addFeedback(node.x, node.y - 32, `+${pts} ${item.title}`, 'neutral');
+        this.setLibrarianSpeech(lib, label, 1.5);
+        this.addFeedback(node.x, node.y - 32, `+${pts} ${label}`, 'positive');
         this.addParticleBurst(node.x, node.y, 'pickup');
         break;
       }
@@ -1402,29 +2339,26 @@ export class LibraryGameEngine {
         }
         lib.carriedBooks.push(cooked);
         this.state.outdoor.camp.mealsCooked += 1;
+        // Eating a warm campfire snack restores HP!
+        lib.hp = Math.min(lib.maxHp, lib.hp + 25);
         this.bumpCombo();
         const fireMult = this.state.outdoor.camp.campfireLevel >= 2 ? 1.25 : 1;
         const pts = Math.round(cooked.price * fireMult * this.comboBonusMultiplier());
         this.addScore(pts);
         this.advanceOutdoorQuest('cook');
-        this.setLibrarianSpeech(lib, `Matang: ${cooked.title}!`, 1.8);
+        this.setLibrarianSpeech(lib, `Matang: ${cooked.title} (+25 HP)!`, 1.8);
         this.addFeedback(lib.x, lib.y - 36, `+${pts} ${cooked.title}`, 'positive');
-        this.addParticleBurst(890, 525, 'sale');
+        this.addParticleBurst(1225, 715, 'sale');
         break;
       }
 
       case 'BUSHCRAFT': {
         if (!this.state.outdoor) break;
         const matIdx = lib.carriedBooks.findIndex((b) => b.genre === 'semak');
-        if (matIdx >= 0) {
-          lib.carriedBooks.splice(matIdx, 1);
-        }
+        if (matIdx >= 0) lib.carriedBooks.splice(matIdx, 1);
         const camp = this.state.outdoor.camp;
         let craftLabel = 'Peralatan Kemah';
-        if (!camp.tentBuilt) {
-          camp.tentBuilt = true;
-          craftLabel = 'Tenda Kanvas Liburan';
-        } else if (camp.campfireLevel < 2) {
+        if (camp.campfireLevel < 2) {
           camp.campfireLevel = 2;
           craftLabel = 'Perapian Batu Lv.2';
         } else if (!camp.dockUpgraded) {
@@ -1444,8 +2378,8 @@ export class LibraryGameEngine {
         this.addScore(pts);
         this.advanceOutdoorQuest('craft');
         this.setLibrarianSpeech(lib, `Selesai: ${craftLabel}!`, 2.0);
-        this.addFeedback(1055, 465, `+${pts} Craft: ${craftLabel}!`, 'positive');
-        this.addParticleBurst(1055, 495, 'tidy');
+        this.addFeedback(1395, 620, `+${pts} Craft: ${craftLabel}!`, 'positive');
+        this.addParticleBurst(1395, 655, 'tidy');
         break;
       }
 
@@ -1454,18 +2388,19 @@ export class LibraryGameEngine {
         const mealIdx = lib.carriedBooks.findIndex((b) => b.genre === 'api_unggun');
         if (mealIdx >= 0) {
           const [meal] = lib.carriedBooks.splice(mealIdx, 1);
+          lib.hp = Math.min(lib.maxHp, lib.hp + 35);
           this.bumpCombo();
           const pts = Math.round((meal.price + 40) * this.comboBonusMultiplier());
           this.addScore(pts);
           this.state.stats.booksSold += 1;
           this.state.totalStats.booksSold += 1;
           this.advanceOutdoorQuest('picnic');
-          this.setLibrarianSpeech(lib, `Nikmat! ${meal.title}`, 1.9);
-          this.addFeedback(745, 620, `+${pts} Pesta Piknik!`, 'positive');
-          this.addParticleBurst(745, 655, 'sale');
+          this.setLibrarianSpeech(lib, `Nikmat! +35 HP`, 1.9);
+          this.addFeedback(1055, 795, `+${pts} Pesta Piknik (+HP)!`, 'positive');
+          this.addParticleBurst(1055, 830, 'sale');
         } else {
           this.setLibrarianSpeech(lib, 'Masak di Api Unggun dulu ya!', 1.8);
-          this.addFeedback(745, 620, 'Bawa Masakan ke Meja Piknik', 'neutral');
+          this.addFeedback(1055, 795, 'Bawa Masakan ke Meja Piknik', 'neutral');
         }
         break;
       }
@@ -1479,15 +2414,16 @@ export class LibraryGameEngine {
     if (camp.activeQuestProgress < camp.activeQuestTarget) return;
 
     this.addScore(250);
-    this.addFeedback(890, 480, '+250 Target Liburan Tercapai!', 'positive');
+    this.addFeedback(OUTDOOR_TENT_POS.x, OUTDOOR_TENT_POS.y - 30, '+250 Target Alam Tercapai!', 'positive');
     const rotation: Array<{
       kind: OutdoorCampState['activeQuestKind'];
       label: string;
       target: number;
     }> = [
+      {kind: 'craft', label: 'Craft Senjata di Meja / Base Tenda', target: 1},
+      {kind: 'zombie', label: 'Kalahkan 3 Zombie Penyerang', target: 3},
       {kind: 'fish', label: 'Pancing 2 Ikan di Danau', target: 2},
       {kind: 'hunt', label: 'Berburu 1 Hewan di Hutan', target: 1},
-      {kind: 'craft', label: 'Rakit 1 Karya Bushcraft', target: 1},
       {kind: 'cook', label: 'Masak 1 Hidangan Api Unggun', target: 1},
       {kind: 'picnic', label: 'Sajikan 1 Hidangan di Piknik', target: 1},
     ];
@@ -1514,8 +2450,8 @@ export class LibraryGameEngine {
         w.timer -= dt;
         if (w.timer <= 0) {
           w.state = 'ROAMING';
-          w.x = 1140 + Math.random() * 520;
-          w.y = 190 + Math.random() * 760;
+          w.x = 1520 + Math.random() * 840;
+          w.y = 200 + Math.random() * 1160;
           w.targetX = w.x;
           w.targetY = w.y;
           w.timer = 1.5;
@@ -1525,7 +2461,7 @@ export class LibraryGameEngine {
 
       const d = dist(w.x, w.y, w.targetX, w.targetY);
       if (d > 8) {
-        const spd = w.species === 'deer' ? 68 : 54;
+        const spd = w.species === 'deer' ? 72 : 56;
         const dx = w.targetX - w.x;
         const dy = w.targetY - w.y;
         w.x += (dx / d) * spd * dt;
@@ -1537,11 +2473,11 @@ export class LibraryGameEngine {
         if (w.timer <= 0) {
           w.timer = 2.0 + Math.random() * 2.5;
           if (w.species === 'duck') {
-            w.targetX = clamp(590 + Math.random() * 250, 560, 860);
-            w.targetY = clamp(320 + Math.random() * 250, 260, 580);
+            w.targetX = clamp(620 + Math.random() * 280, 560, 940);
+            w.targetY = clamp(420 + Math.random() * 380, 320, 860);
           } else {
-            w.targetX = clamp(w.x + (Math.random() * 340 - 170), 1020, 1660);
-            w.targetY = clamp(w.y + (Math.random() * 280 - 140), 160, 960);
+            w.targetX = clamp(w.x + (Math.random() * 420 - 210), 1450, 2440);
+            w.targetY = clamp(w.y + (Math.random() * 360 - 180), 160, 1440);
           }
         }
       }
@@ -1862,11 +2798,7 @@ export class LibraryGameEngine {
     const shiftBonus =
       this.state.reputation * 60 + Math.round(this.state.quietness + this.state.orderliness);
     this.addScore(shiftBonus);
-    this.addParticleBurst(
-      this.isOutdoor ? OUTDOOR_WIDTH / 2 : BOARD_WIDTH / 2,
-      this.isOutdoor ? OUTDOOR_HEIGHT / 2 : BOARD_HEIGHT / 2,
-      'sale',
-    );
+    this.addParticleBurst(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, 'sale');
   }
 
   private addScore(points: number) {
