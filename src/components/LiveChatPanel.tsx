@@ -30,20 +30,20 @@ const MASAK_PHRASES = [
   'Mantap!',
 ];
 
-const OUTDOOR_PHRASES = [
+const SURVIVAL_PHRASES = [
   'Waspada Zombie!',
-  'Aku craft senjata dulu',
-  'Masuk Base Tenda!',
+  'Loot bahan makanan!',
+  'Masak dulu di dapur',
+  'Masuk Shelter istirahat!',
   'Ayo naik mobil!',
-  'Masak di api unggun',
 ];
 
-const LONG_ROAD_PHRASES = [
-  'Gas pol!',
-  'Awas mobil depan!',
-  'Pakai Nitro!',
-  'Nyaris kena!',
-  'Jalanan keren!',
+const SPORTS_PHRASES = [
+  'Smash keras!',
+  'Jaga net!',
+  'Bola out!',
+  'Reli bagus!',
+  'Tanding lagi!',
 ];
 
 function formatChatTime(ts: number): string {
@@ -65,10 +65,10 @@ export function LiveChatPanel({
   onSend,
 }: LiveChatPanelProps) {
   const quickPhrases =
-    gameRoom === 'long_road'
-      ? LONG_ROAD_PHRASES
-      : gameRoom === 'outdoor'
-        ? OUTDOOR_PHRASES
+    gameRoom === 'sports'
+      ? SPORTS_PHRASES
+      : gameRoom === 'survival'
+        ? SURVIVAL_PHRASES
         : gameRoom === 'rumah_masak'
           ? MASAK_PHRASES
           : BUKU_PHRASES;

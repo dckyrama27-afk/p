@@ -1,13 +1,11 @@
 import {
-  Bike,
+  ArrowDownToLine,
   Car,
   CloudFog,
   CloudLightning,
   CloudRain,
   CloudSun,
   Flame,
-  Gauge,
-  Hammer,
   Heart,
   Maximize2,
   MessageSquare,
@@ -15,22 +13,21 @@ import {
   Moon,
   Pause,
   Play,
-  Shield,
   SlidersHorizontal,
   Sun,
   Sunset,
   Swords,
   Tent,
-  Truck,
-  X,
-  Zap,
+  Trash2,
+  Trophy,
+  Utensils,
 } from 'lucide-react';
 import {
-  LONG_ROAD_VEHICLES,
-  OUTDOOR_MATERIALS_META,
   ROOM_PROFILES,
   SHELF_MAP,
-  WEAPON_CATALOG,
+  SPORTS_PROFILES,
+  SURVIVAL_INGREDIENTS_META,
+  SURVIVAL_MEAL_LIST,
   WEATHER_LABELS,
 } from '../game/constants';
 import type {
@@ -38,9 +35,10 @@ import type {
   GameRoomId,
   GameSnapshot,
   GenreId,
-  LongRoadVehicleKind,
-  OutdoorMaterialId,
   PlayerSlotId,
+  SportDiscipline,
+  SurvivalIngredientId,
+  SurvivalMealId,
   WeatherType,
 } from '../game/types';
 
@@ -86,7 +84,9 @@ function WeatherBadge({weather}: {weather: WeatherType}) {
           : 'text-amber-700';
 
   return (
-    <div className={`flex items-center gap-1 text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 ${color}`}>
+    <div
+      className={`flex items-center gap-1 text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 ${color}`}
+    >
       <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
       <span className="hidden md:inline">{WEATHER_LABELS[weather]}</span>
     </div>
@@ -152,16 +152,16 @@ export function GameHudTop({
   const quiet = Math.round(snapshot.quietness);
   const order = Math.round(snapshot.orderliness);
   const isPaused = snapshot.phase === 'PAUSED';
-  const isOutdoor = snapshot.gameRoom === 'outdoor';
-  const isLongRoad = snapshot.gameRoom === 'long_road';
-  const camp = snapshot.outdoor?.camp;
-  const longRoad = snapshot.longRoad;
+  const isSurvival = snapshot.gameRoom === 'survival';
+  const isSports = snapshot.gameRoom === 'sports';
+  const surv = snapshot.survival;
+  const sports = snapshot.sports;
   const myPlayer = snapshot.players.find((p) => p.id === mySlot) ?? snapshot.players[0];
 
   return (
-    <header className="w-full bg-[#faf5ea] border-b-2 border-[#2e1c14] shrink-0 relative z-50">
+    <header className="w-full bg-[#faf5ea]/95 backdrop-blur-xs border-b border-stone-300/90 shrink-0 relative z-50 shadow-2xs">
       <div className="max-w-[1280px] mx-auto px-2 sm:px-5 h-10 sm:h-13 flex items-center justify-between gap-2">
-        {/* Zone 1: Brand + Day/Night Clock + Cycle Info */}
+        {/* Zone 1: Brand + Day/Night Clock + Room Context */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <span
             className="font-display text-sm sm:text-xl font-bold whitespace-nowrap shrink-0 hidden sm:inline"
@@ -172,117 +172,122 @@ export function GameHudTop({
           <span aria-hidden="true" className="text-stone-400 hidden sm:inline">
             ·
           </span>
-          <DayPhaseBadge
-            dayPhase={snapshot.dayPhase}
-            clockLabel={snapshot.clockLabel}
-            gameRoom={snapshot.gameRoom}
-          />
-          {(isOutdoor && snapshot.outdoor) && (
-            <>
-              <span aria-hidden="true" className="text-stone-400">·</span>
-              <WeatherBadge weather={snapshot.outdoor.weather} />
-            </>
-          )}
-          {(isLongRoad && longRoad) && (
-            <>
-              <span aria-hidden="true" className="text-stone-400">·</span>
-              <WeatherBadge weather={longRoad.weather} />
-            </>
-          )}
-          <span aria-hidden="true" className="text-stone-400">
-            ·
-          </span>
-          <div className="flex items-center gap-1 text-[11px] sm:text-xs text-stone-700 whitespace-nowrap shrink-0">
-            {isLongRoad && longRoad ? (
-              <>
-                <span className="font-bold text-stone-900">{longRoad.biome}</span>
-                <span aria-hidden="true" className="hidden sm:inline">·</span>
-                <span className="hidden sm:inline font-mono font-bold text-amber-800">
-                  {LONG_ROAD_VEHICLES[longRoad.vehicleKind].name.split(' ')[0]}
-                </span>
-              </>
-            ) : isOutdoor && camp ? (
-              <>
-                <span className="font-bold">
-                  H{snapshot.shift} · W{camp.wave}
-                </span>
-                <span aria-hidden="true" className="hidden md:inline">·</span>
-                <span className="hidden md:inline font-mono font-bold tabular-nums text-stone-800">
-                  {formatTime(snapshot.timeRemaining)}
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="font-bold hidden md:inline">Shift {snapshot.shift}</span>
-                <span className="font-bold md:hidden">S{snapshot.shift}</span>
-                <span aria-hidden="true">·</span>
-                <span
-                  className={`font-mono font-bold tabular-nums ${
-                    snapshot.timeRemaining <= 15 ? 'text-red-700' : 'text-stone-900'
-                  }`}
-                >
-                  {formatTime(snapshot.timeRemaining)}
-                </span>
-              </>
-            )}
-            {roomCode && (
-              <span className="hidden lg:inline font-mono text-xs font-bold text-[#9a3412] ml-1">
-                {roomCode} ({mySlot.toUpperCase()})
+
+          {isSports && sports ? (
+            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-sky-900 whitespace-nowrap shrink-0">
+              <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-700" />
+              <span>{SPORTS_PROFILES[sports.discipline].name}</span>
+              <span aria-hidden="true" className="text-stone-400">
+                ·
               </span>
-            )}
-          </div>
+              <span className="font-mono text-stone-700">Target {sports.targetScore}</span>
+            </div>
+          ) : (
+            <DayPhaseBadge
+              dayPhase={snapshot.dayPhase}
+              clockLabel={snapshot.clockLabel}
+              gameRoom={snapshot.gameRoom}
+            />
+          )}
+
+          {isSurvival && surv && (
+            <>
+              <span aria-hidden="true" className="text-stone-400">
+                ·
+              </span>
+              <WeatherBadge weather={surv.weather} />
+            </>
+          )}
+
+          {!isSports && (
+            <>
+              <span aria-hidden="true" className="text-stone-400">
+                ·
+              </span>
+              <div className="flex items-center gap-1 text-[11px] sm:text-xs text-stone-700 whitespace-nowrap shrink-0">
+                {isSurvival && surv ? (
+                  <>
+                    <span className="font-bold">
+                      H{snapshot.shift} · W{surv.wave}
+                    </span>
+                    <span aria-hidden="true" className="hidden md:inline">
+                      ·
+                    </span>
+                    <span className="hidden md:inline font-mono font-bold tabular-nums text-stone-800">
+                      {formatTime(snapshot.timeRemaining)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-bold hidden md:inline">Shift {snapshot.shift}</span>
+                    <span className="font-bold md:hidden">S{snapshot.shift}</span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={`font-mono font-bold tabular-nums ${
+                        snapshot.timeRemaining <= 15 ? 'text-red-700' : 'text-stone-900'
+                      }`}
+                    >
+                      {formatTime(snapshot.timeRemaining)}
+                    </span>
+                  </>
+                )}
+                {roomCode && (
+                  <span className="hidden lg:inline font-mono text-xs font-bold text-[#9a3412] ml-1">
+                    {roomCode} ({mySlot.toUpperCase()})
+                  </span>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Zone 2: Numeric Telemetry */}
         <div className="flex items-center gap-2 sm:gap-3.5 text-[11px] sm:text-sm overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1 whitespace-nowrap">
-            <span className="text-stone-500 text-[10px] sm:text-xs">Skor</span>
-            <span className="font-mono font-bold tabular-nums text-stone-900">
-              {snapshot.score.toLocaleString('id-ID')}
-            </span>
-            {snapshot.combo > 1 && (
-              <span className="flex items-center gap-0.5 text-[10px] sm:text-xs font-mono font-bold text-amber-700">
-                <Flame className="w-3 h-3 text-amber-600" />x{snapshot.combo}
+          {!isSports && (
+            <div className="flex items-center gap-1 whitespace-nowrap">
+              <span className="text-stone-500 text-[10px] sm:text-xs">Skor</span>
+              <span className="font-mono font-bold tabular-nums text-stone-900">
+                {snapshot.score.toLocaleString('id-ID')}
               </span>
-            )}
-          </div>
+              {snapshot.combo > 1 && (
+                <span className="flex items-center gap-0.5 text-[10px] sm:text-xs font-mono font-bold text-amber-700">
+                  <Flame className="w-3 h-3 text-amber-600" />x{snapshot.combo}
+                </span>
+              )}
+            </div>
+          )}
 
-          {isLongRoad && longRoad ? (
+          {isSports && sports ? (
             <>
-              <div className="flex items-center gap-1 whitespace-nowrap text-xs">
-                <Gauge className="w-3.5 h-3.5 text-amber-700" />
-                <span className="font-mono font-bold tabular-nums text-stone-900">
-                  {Math.round(longRoad.speedKmh)} km/j
+              <div className="flex items-center gap-1.5 whitespace-nowrap px-2 py-0.5 rounded bg-sky-50 border border-sky-300">
+                <span className="text-[10px] sm:text-xs font-bold text-emerald-800">P1</span>
+                <span className="font-mono font-black text-sm sm:text-base tabular-nums text-stone-900">
+                  {sports.p1Score} - {sports.p2Score}
+                </span>
+                <span className="text-[10px] sm:text-xs font-bold text-rose-800">
+                  {snapshot.mode === 'solo' ? 'AI' : 'P2'}
                 </span>
               </div>
-              <div className="flex items-center gap-1 whitespace-nowrap text-xs">
-                <span className="text-stone-500 text-[10px] sm:text-xs">Jarak</span>
-                <span className="font-mono font-bold tabular-nums text-emerald-800">
-                  {(longRoad.distanceMeters / 1000).toFixed(2)} km
-                </span>
+              <div className="hidden sm:flex items-center gap-1 whitespace-nowrap text-xs text-stone-700">
+                <span>Reli</span>
+                <span className="font-mono font-bold tabular-nums">{sports.rallyCount}</span>
               </div>
             </>
-          ) : isOutdoor && camp ? (
+          ) : isSurvival && surv ? (
             <>
               {myPlayer && (
                 <div className="flex items-center gap-1 whitespace-nowrap text-xs">
                   <Heart className="w-3.5 h-3.5 fill-red-600 text-red-600" />
                   <span className="font-mono font-bold tabular-nums text-red-800">
-                    {Math.round(myPlayer.hp)}
+                    {Math.round(myPlayer.hp)}/{myPlayer.maxHp}
                   </span>
                 </div>
               )}
               <div className="flex items-center gap-1 whitespace-nowrap text-xs">
-                <Shield className="w-3.5 h-3.5 text-amber-700" />
-                <span className="hidden sm:inline text-stone-500 text-xs">Base</span>
-                <span className="font-mono font-bold tabular-nums text-amber-900">
-                  {Math.round(camp.baseHp)}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 whitespace-nowrap text-xs">
                 <Swords className="w-3.5 h-3.5 text-emerald-800" />
+                <span className="hidden sm:inline text-stone-500 text-xs">Zombie</span>
                 <span className="font-mono font-bold tabular-nums text-emerald-900">
-                  {camp.zombiesDefeated}
+                  {surv.zombies.length} · {surv.zombiesDefeated} KO
                 </span>
               </div>
             </>
@@ -400,26 +405,30 @@ interface GameHudBottomProps {
   snapshot: GameSnapshot;
   mySlot: PlayerSlotId;
   joystickOnly: boolean;
-  onDropBook: (playerId: PlayerSlotId, bookId: string) => void;
+  onDropBook: (playerId: PlayerSlotId, bookId: string, itemIdx?: number) => void;
+  onDiscardItem: (playerId: PlayerSlotId, bookId: string, itemIdx?: number) => void;
   onHighlightCustomerShelf: (shelfId: GenreId, customerId: string) => void;
-  onOpenCraft?: () => void;
+  onOpenKitchen?: () => void;
+  onEatMeal?: (target: SurvivalMealId | 'snack') => void;
   onToggleBase?: () => void;
   onToggleCar?: () => void;
-  onChangeVehicle?: (v: LongRoadVehicleKind) => void;
+  onChangeSport?: (s: SportDiscipline) => void;
 }
 
-const MATERIAL_ORDER: OutdoorMaterialId[] = ['kayu', 'batu', 'besi', 'tali', 'herba'];
+const INGREDIENT_ORDER: SurvivalIngredientId[] = ['beras', 'daging', 'sayur', 'air', 'buah'];
 
 export function GameHudBottom({
   snapshot,
   mySlot,
   joystickOnly,
   onDropBook,
+  onDiscardItem,
   onHighlightCustomerShelf,
-  onOpenCraft,
+  onOpenKitchen,
+  onEatMeal,
   onToggleBase,
   onToggleCar,
-  onChangeVehicle,
+  onChangeSport,
 }: GameHudBottomProps) {
   const waiting = snapshot.customers.filter((c) => c.state === 'WAITING');
   const myPlayer = snapshot.players.find((p) => p.id === mySlot) ?? snapshot.players[0];
@@ -428,80 +437,77 @@ export function GameHudBottom({
       ? snapshot.players.find((p) => p.id !== myPlayer?.id)
       : undefined;
   const isMasak = snapshot.gameRoom === 'rumah_masak';
-  const isOutdoor = snapshot.gameRoom === 'outdoor';
-  const isLongRoad = snapshot.gameRoom === 'long_road';
-  const outdoor = snapshot.outdoor;
-  const longRoad = snapshot.longRoad;
-  const maxCarry = isOutdoor ? 4 : 2;
+  const isSurvival = snapshot.gameRoom === 'survival';
+  const isSports = snapshot.gameRoom === 'sports';
+  const surv = snapshot.survival;
+  const sports = snapshot.sports;
+  const maxCarry = 2;
+
+  const bestCookedMeal = surv
+    ? SURVIVAL_MEAL_LIST.find((m) => (surv.cookedMeals[m.id] ?? 0) > 0)?.id ?? null
+    : null;
+  const hasAnyFood = surv
+    ? bestCookedMeal !== null ||
+      INGREDIENT_ORDER.some((k) => (surv.ingredients[k] ?? 0) > 0)
+    : false;
+  const totalMeals = surv
+    ? SURVIVAL_MEAL_LIST.reduce((sum, m) => sum + (surv.cookedMeals[m.id] ?? 0), 0)
+    : 0;
 
   return (
-    <footer className="w-full bg-[#faf5ea] border-t-2 border-[#2e1c14] shrink-0 relative z-30">
-      <div className="max-w-[1280px] mx-auto px-2 sm:px-6 h-10 sm:h-auto sm:py-1.5 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
-        {isLongRoad && longRoad ? (
+    <footer className="w-full bg-[#faf5ea]/95 backdrop-blur-xs border-t border-stone-300/90 shrink-0 relative z-30">
+      <div className="max-w-[1280px] mx-auto px-2 sm:px-6 h-11 sm:h-auto sm:py-1.5 flex items-center justify-between gap-2.5 overflow-x-auto no-scrollbar">
+        {isSports && sports ? (
           <>
-            {/* Left: Vehicle Picker + Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {(['mobil', 'motor', 'truck'] as LongRoadVehicleKind[]).map((vk) => {
-                const active = longRoad.vehicleKind === vk;
-                const VIcon = vk === 'motor' ? Bike : vk === 'truck' ? Truck : Car;
+              {(['badminton', 'padel'] as SportDiscipline[]).map((sp) => {
+                const active = sports.discipline === sp;
                 return (
                   <button
-                    key={vk}
+                    key={sp}
                     type="button"
-                    onClick={() => onChangeVehicle?.(vk)}
-                    className={`px-2 py-0.5 rounded border text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                    onClick={() => onChangeSport?.(sp)}
+                    className={`px-2.5 py-1 rounded border text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap ${
                       active
-                        ? 'bg-[#1c1917] text-amber-300 border-[#1c1917]'
+                        ? 'bg-[#0369a1] text-white border-[#1c120d]'
                         : 'bg-white text-stone-700 border-stone-300 hover:border-stone-500'
                     }`}
                   >
-                    <VIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{LONG_ROAD_VEHICLES[vk].name.split(' ')[0]}</span>
+                    {SPORTS_PROFILES[sp].name}
                   </button>
                 );
               })}
-              {!joystickOnly && (
-                <span className="hidden lg:inline text-xs text-stone-600 pl-2 border-l border-stone-300 whitespace-nowrap">
-                  W/↑ Gas · S/↓ Rem · A/D Belok · Spasi Nitro
-                </span>
-              )}
+              <span className="hidden md:inline text-xs text-stone-600 pl-2 border-l border-stone-300 whitespace-nowrap">
+                {SPORTS_PROFILES[sports.discipline].subtitle}
+              </span>
             </div>
 
-            {/* Right: Nitro & Near Miss */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <div className="flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-sky-600 fill-sky-500" />
-                <span className="text-[11px] font-bold text-stone-700">Nitro</span>
-                <div className="w-20 sm:w-28 h-2.5 rounded-full bg-stone-200 border border-stone-400 overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${
-                      longRoad.nitroActive ? 'bg-amber-500' : 'bg-sky-500'
-                    }`}
-                    style={{width: `${Math.round(longRoad.nitro)}%`}}
-                  />
-                </div>
-              </div>
-              <div className="text-[11px] sm:text-xs font-mono font-bold text-emerald-800 whitespace-nowrap">
-                Salip: {longRoad.nearMissCount}
-              </div>
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs text-stone-700 shrink-0 whitespace-nowrap">
+              <span>
+                {joystickOnly
+                  ? 'Joystick gerak & arah pukulan · Tombol Aksi pukul'
+                  : 'P1: WASD (gerak/arah) + Spasi · P2: Panah + Enter'}
+              </span>
             </div>
           </>
-        ) : isOutdoor && outdoor ? (
+        ) : isSurvival && surv ? (
           <>
-            {/* Left: Materials & Equipped Weapon */}
+            {/* Left: HP + Looted Ingredients */}
             <div className="flex items-center gap-1.5 shrink-0">
               {myPlayer && (
-                <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#1e3a2f] text-amber-200 text-[11px] sm:text-xs font-bold whitespace-nowrap">
-                  <Swords className="w-3 h-3 shrink-0" />
-                  <span>{WEAPON_CATALOG[myPlayer.equippedWeapon]?.name ?? 'Tangan'}</span>
+                <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 border border-red-300 text-red-900 text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                  <Heart className="w-3 h-3 fill-red-600 text-red-600 shrink-0" />
+                  <span className="font-mono tabular-nums">
+                    {Math.round(myPlayer.hp)}/{myPlayer.maxHp}
+                  </span>
                 </div>
               )}
               <div className="flex items-center gap-1">
-                {MATERIAL_ORDER.map((mat) => {
-                  const meta = OUTDOOR_MATERIALS_META[mat];
+                {INGREDIENT_ORDER.map((ing) => {
+                  const meta = SURVIVAL_INGREDIENTS_META[ing];
                   return (
                     <div
-                      key={mat}
+                      key={ing}
                       className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-stone-300 text-[10px] sm:text-xs whitespace-nowrap"
                     >
                       <span
@@ -510,23 +516,36 @@ export function GameHudBottom({
                       />
                       <span className="hidden md:inline text-stone-600">{meta.short}</span>
                       <span className="font-mono font-bold text-stone-900">
-                        {outdoor.materials[mat] ?? 0}
+                        {surv.ingredients[ing] ?? 0}
                       </span>
                     </div>
                   );
                 })}
+                <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-[10px] sm:text-xs whitespace-nowrap">
+                  <Utensils className="w-3 h-3 text-amber-800" />
+                  <span className="font-mono font-bold text-amber-950">{totalMeals}</span>
+                </div>
               </div>
             </div>
 
-            {/* Right: Outdoor Actions (Craft 3x3, Base Tenda, Naik/Turun Mobil) */}
+            {/* Right: Survival Actions */}
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={onOpenCraft}
-                className="px-2 py-1 rounded-md bg-[#78350f] hover:bg-[#5c280b] text-amber-100 text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                disabled={!hasAnyFood || (myPlayer ? myPlayer.hp >= myPlayer.maxHp : false)}
+                onClick={() => onEatMeal?.(bestCookedMeal ?? 'snack')}
+                className="px-2 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 disabled:bg-stone-300 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                <Hammer className="w-3.5 h-3.5 shrink-0" />
-                <span>Craft 3×3</span>
+                <Utensils className="w-3.5 h-3.5 shrink-0" />
+                <span>Makan (+HP)</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenKitchen}
+                className="px-2 py-1 rounded-md bg-[#9a3412] hover:bg-[#7c2d12] text-amber-100 text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Flame className="w-3.5 h-3.5 shrink-0" />
+                <span>Dapur</span>
               </button>
               <button
                 type="button"
@@ -534,7 +553,7 @@ export function GameHudBottom({
                 className="px-2 py-1 rounded-md bg-[#1e3a2f] hover:bg-[#162c24] text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Tent className="w-3.5 h-3.5 shrink-0" />
-                <span>{myPlayer?.insideBase ? 'Keluar Base' : 'Base Tenda'}</span>
+                <span>{myPlayer?.insideBase ? 'Keluar' : 'Shelter'}</span>
               </button>
               <button
                 type="button"
@@ -546,13 +565,13 @@ export function GameHudBottom({
                 }`}
               >
                 <Car className="w-3.5 h-3.5 shrink-0" />
-                <span>{myPlayer?.drivingCar ? 'Turun Mobil' : 'Naik Mobil'}</span>
+                <span>{myPlayer?.drivingCar ? 'Turun' : 'Mobil'}</span>
               </button>
             </div>
           </>
         ) : (
           <>
-            {/* Player Satchels / Tray */}
+            {/* Player Satchels / Tray with Drop & Buang Options */}
             <div className="flex items-center gap-2 shrink-0">
               {myPlayer && (
                 <div className="flex items-center gap-1.5">
@@ -564,7 +583,7 @@ export function GameHudBottom({
                       Kosong
                     </span>
                   ) : (
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       {myPlayer.carriedBooks.map((book, idx) => {
                         const shelf = SHELF_MAP[book.genre];
                         return (
@@ -579,16 +598,26 @@ export function GameHudBottom({
                             <span className="font-bold text-stone-900 whitespace-nowrap">
                               {book.title}
                             </span>
-                            {!joystickOnly && (
-                              <button
-                                type="button"
-                                onClick={() => onDropBook(myPlayer.id, book.id)}
-                                aria-label={`Letakkan ${book.title}`}
-                                className="text-stone-400 hover:text-red-700 cursor-pointer"
-                              >
-                                <X className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => onDropBook(myPlayer.id, book.id, idx)}
+                              title={`Drop ${book.title} ke lantai`}
+                              aria-label={`Drop ${book.title}`}
+                              className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 border border-amber-400 text-amber-950 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                            >
+                              <ArrowDownToLine className="w-2.5 h-2.5" />
+                              <span>Drop</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDiscardItem(myPlayer.id, book.id, idx)}
+                              title={`Buang ${book.title}`}
+                              aria-label={`Buang ${book.title}`}
+                              className="px-1.5 py-0.5 rounded bg-red-100 hover:bg-red-200 border border-red-300 text-red-900 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+                            >
+                              <Trash2 className="w-2.5 h-2.5" />
+                              <span>Buang</span>
+                            </button>
                           </div>
                         );
                       })}
@@ -683,4 +712,3 @@ export function GameHudBottom({
     </footer>
   );
 }
-

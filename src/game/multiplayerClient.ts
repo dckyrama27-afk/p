@@ -8,10 +8,10 @@ import type {
   GameRoomId,
   GameSnapshot,
   GenreId,
-  LongRoadVehicleKind,
   PlayerSlotId,
   RoomLobbyState,
-  WeaponId,
+  SportDiscipline,
+  SurvivalMealId,
 } from './types';
 
 export type TransportMode = 'websocket' | 'webrtc' | 'broadcast';
@@ -37,18 +37,19 @@ export type PlayerActionPayload =
   | {kind: 'customerClick'; customerId?: string}
   | {kind: 'messClick'; messId: string}
   | {kind: 'visitorClick'; visitorId: string}
-  | {kind: 'outdoorNodeClick'; nodeId: string}
-  | {kind: 'dropBook'; bookId: string}
+  | {kind: 'droppedItemClick'; droppedId: string}
+  | {kind: 'survivalNodeClick'; nodeId: string}
+  | {kind: 'dropBook'; bookId: string; itemIdx?: number}
+  | {kind: 'discardItem'; bookId: string; itemIdx?: number}
   | {kind: 'keyState'; key: string; isDown: boolean}
   | {kind: 'analogMove'; vx: number; vy: number}
   | {kind: 'interactNearest'}
-  | {kind: 'craftWeapon'; weaponId: WeaponId}
-  | {kind: 'equipWeapon'; weaponId: WeaponId}
+  | {kind: 'cookMeal'; mealId: SurvivalMealId}
+  | {kind: 'eatMeal'; target: SurvivalMealId | 'snack'}
   | {kind: 'toggleBase'; enter?: boolean}
   | {kind: 'restBase'}
-  | {kind: 'repairBase'}
   | {kind: 'toggleCar'}
-  | {kind: 'setVehicle'; vehicle: LongRoadVehicleKind};
+  | {kind: 'setSportDiscipline'; discipline: SportDiscipline};
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_PREFIX = 'rumah-buku-v1-';
@@ -341,12 +342,18 @@ export class MultiplayerClient {
     difficulty: Difficulty,
     characterId: CharacterId,
     gameRoom: GameRoomId = 'rumah_buku',
-    longRoadVehicle: LongRoadVehicleKind = 'mobil',
+    sportDiscipline: SportDiscipline = 'badminton',
   ) {
     this.cleanupHostedAndP2p();
     const wsOk = await this.tryConnectWs(1000);
     if (wsOk) {
-      this.sendWs({type: 'room:create', difficulty, characterId, gameRoom, longRoadVehicle});
+      this.sendWs({
+        type: 'room:create',
+        difficulty,
+        characterId,
+        gameRoom,
+        sportDiscipline,
+      });
       return;
     }
 
@@ -370,13 +377,13 @@ export class MultiplayerClient {
     const engine = new LibraryGameEngine();
     engine.setGameRoom(gameRoom);
     engine.setDifficulty(difficulty);
-    engine.setLongRoadVehicle(longRoadVehicle);
+    engine.setSportDiscipline(sportDiscipline);
 
     const lobby: RoomLobbyState = {
       roomCode: code,
       gameRoom,
       difficulty,
-      longRoadVehicle,
+      sportDiscipline,
       p1Connected: true,
       p2Connected: false,
       p1Character: characterId,
@@ -466,7 +473,6 @@ export class MultiplayerClient {
         const msg = ev.data as ServerMessage;
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'room:joined') {
-          // Prefer BroadcastChannel if host is in another tab of same browser
           if (this.peer) {
             try {
               this.peer.destroy();
@@ -630,9 +636,9 @@ export class MultiplayerClient {
       if (msg.characterId === 'rama' || msg.characterId === 'nona') {
         this.hostLobby.p2Character = msg.characterId;
       }
-      if (msg.longRoadVehicle === 'mobil' || msg.longRoadVehicle === 'motor' || msg.longRoadVehicle === 'truck') {
-        this.hostLobby.longRoadVehicle = msg.longRoadVehicle;
-        this.hostEngine.setLongRoadVehicle(msg.longRoadVehicle);
+      if (msg.sportDiscipline === 'badminton' || msg.sportDiscipline === 'padel') {
+        this.hostLobby.sportDiscipline = msg.sportDiscipline;
+        this.hostEngine.setSportDiscipline(msg.sportDiscipline);
       }
       const lobbyUpdate: ServerMessage = {type: 'lobby:update', lobby: {...this.hostLobby}};
       this.sendToGuest(lobbyUpdate);
@@ -709,7 +715,7 @@ export class MultiplayerClient {
       mode: 'online_coop',
       p1Character: this.hostLobby.p1Character,
       p2Character: this.hostLobby.p2Character,
-      longRoadVehicle: this.hostLobby.longRoadVehicle ?? 'mobil',
+      sportDiscipline: this.hostLobby.sportDiscipline ?? 'badminton',
     });
     if (this.hostTickTimer !== null) window.clearInterval(this.hostTickTimer);
     this.hostLastTick = performance.now();
@@ -764,36 +770,39 @@ export class MultiplayerClient {
     else if (action.kind === 'messClick') this.hostEngine.handleMessClick(playerId, action.messId);
     else if (action.kind === 'visitorClick')
       this.hostEngine.handleVisitorClick(playerId, action.visitorId);
-    else if (action.kind === 'outdoorNodeClick')
-      this.hostEngine.handleOutdoorNodeClick(playerId, action.nodeId);
-    else if (action.kind === 'dropBook') this.hostEngine.dropCarriedBook(playerId, action.bookId);
+    else if (action.kind === 'droppedItemClick')
+      this.hostEngine.handleDroppedItemClick(playerId, action.droppedId);
+    else if (action.kind === 'survivalNodeClick')
+      this.hostEngine.handleSurvivalNodeClick(playerId, action.nodeId);
+    else if (action.kind === 'dropBook')
+      this.hostEngine.dropCarriedItem(playerId, action.bookId, action.itemIdx);
+    else if (action.kind === 'discardItem')
+      this.hostEngine.discardCarriedItem(playerId, action.bookId, action.itemIdx);
     else if (action.kind === 'keyState')
       this.hostEngine.setKeyState(playerId, action.key, action.isDown);
     else if (action.kind === 'analogMove')
       this.hostEngine.setAnalogMove(playerId, action.vx, action.vy);
     else if (action.kind === 'interactNearest')
       this.hostEngine.triggerNearestInteraction(playerId);
-    else if (action.kind === 'craftWeapon')
-      this.hostEngine.craftWeapon(playerId, action.weaponId);
-    else if (action.kind === 'equipWeapon')
-      this.hostEngine.equipWeapon(playerId, action.weaponId);
+    else if (action.kind === 'cookMeal')
+      this.hostEngine.cookSurvivalMeal(playerId, action.mealId);
+    else if (action.kind === 'eatMeal')
+      this.hostEngine.eatSurvivalMeal(playerId, action.target);
     else if (action.kind === 'toggleBase')
       this.hostEngine.toggleEnterBase(playerId, action.enter);
     else if (action.kind === 'restBase')
       this.hostEngine.restInBase(playerId);
-    else if (action.kind === 'repairBase')
-      this.hostEngine.repairBase(playerId);
     else if (action.kind === 'toggleCar')
-      this.hostEngine.toggleOutdoorCar(playerId);
-    else if (action.kind === 'setVehicle')
-      this.hostEngine.setLongRoadVehicle(action.vehicle);
+      this.hostEngine.toggleSurvivalCar(playerId);
+    else if (action.kind === 'setSportDiscipline')
+      this.hostEngine.setSportDiscipline(action.discipline);
   }
 
   public updateLobbyConfig(config: {
     gameRoom?: GameRoomId;
     difficulty?: Difficulty;
     characterId?: CharacterId;
-    longRoadVehicle?: LongRoadVehicleKind;
+    sportDiscipline?: SportDiscipline;
   }) {
     if (this.wsAvailable && this.ws) {
       this.sendWs({type: 'lobby:config', ...config});
@@ -808,9 +817,9 @@ export class MultiplayerClient {
         this.hostLobby.difficulty = config.difficulty;
         this.hostEngine.setDifficulty(config.difficulty);
       }
-      if (config.longRoadVehicle) {
-        this.hostLobby.longRoadVehicle = config.longRoadVehicle;
-        this.hostEngine.setLongRoadVehicle(config.longRoadVehicle);
+      if (config.sportDiscipline) {
+        this.hostLobby.sportDiscipline = config.sportDiscipline;
+        this.hostEngine.setSportDiscipline(config.sportDiscipline);
       }
       if (config.characterId) {
         this.hostLobby.p1Character = config.characterId;

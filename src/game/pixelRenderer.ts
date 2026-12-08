@@ -3,33 +3,29 @@ import {
   BOARD_WIDTH,
   ENTRANCE_POS,
   getStationsForRoom,
-  LONG_ROAD_VEHICLES,
   MASAK_ENTRANCE_POS,
-  OUTDOOR_HEIGHT,
-  OUTDOOR_ROAD_WAYPOINTS,
-  OUTDOOR_TENT_POS,
-  OUTDOOR_TREES,
-  OUTDOOR_WIDTH,
   READING_TABLES,
+  seededRand,
   SHELF_MAP,
-  WEAPON_CATALOG,
+  SPORTS_COURT,
+  SPORTS_PROFILES,
+  SURVIVAL_CHUNK_SIZE,
 } from './constants.ts';
 import type {
   CharacterId,
   Customer,
+  DroppedItem,
   GameRoomId,
   GameSnapshot,
   GenreId,
   LibrarianState,
-  LongRoadState,
   MessPile,
-  OutdoorCampState,
-  OutdoorCarState,
-  OutdoorNode,
-  OutdoorWildlife,
-  OutdoorZombie,
   PlayerSlotId,
   ShelfDef,
+  SportsState,
+  SurvivalCarState,
+  SurvivalLootNode,
+  SurvivalZombie,
   Visitor,
   WeatherType,
 } from './types.ts';
@@ -437,6 +433,7 @@ export function drawCharacterPreviewToCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   const scale = Math.min(canvas.width, canvas.height) / 48;
@@ -455,37 +452,39 @@ export type HitTarget =
   | {kind: 'visitor'; id: string}
   | {kind: 'customer'; id?: string}
   | {kind: 'mess'; id: string}
+  | {kind: 'droppedItem'; id: string}
   | {kind: 'shelf'; id: GenreId}
-  | {kind: 'outdoorNode'; id: string}
+  | {kind: 'survivalNode'; id: string}
   | {kind: 'floor'; x: number; y: number};
 
 export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitTarget {
-  if (snapshot.gameRoom === 'long_road') {
+  if (snapshot.gameRoom === 'sports') {
     return {kind: 'floor', x, y};
   }
 
-  if (snapshot.gameRoom === 'outdoor' && snapshot.outdoor) {
-    for (let i = snapshot.outdoor.zombies.length - 1; i >= 0; i--) {
-      const z = snapshot.outdoor.zombies[i];
+  for (let i = snapshot.droppedItems.length - 1; i >= 0; i--) {
+    const d = snapshot.droppedItems[i];
+    if (Math.hypot(x - d.x, y - d.y) <= 26) {
+      return {kind: 'droppedItem', id: d.id};
+    }
+  }
+
+  if (snapshot.gameRoom === 'survival' && snapshot.survival) {
+    for (let i = snapshot.survival.zombies.length - 1; i >= 0; i--) {
+      const z = snapshot.survival.zombies[i];
       if (Math.hypot(x - z.x, y - (z.y - 8)) <= 36) {
         return {kind: 'visitor', id: z.id};
       }
     }
-    const car = snapshot.outdoor.car;
+    const car = snapshot.survival.car;
     if (Math.hypot(x - car.x, y - car.y) <= 52) {
-      return {kind: 'visitor', id: 'outdoor-car'};
+      return {kind: 'visitor', id: 'survival-car'};
     }
-    for (let i = snapshot.outdoor.wildlife.length - 1; i >= 0; i--) {
-      const w = snapshot.outdoor.wildlife[i];
-      if (w.state === 'ROAMING' && Math.hypot(x - w.x, y - (w.y - 6)) <= 36) {
-        return {kind: 'visitor', id: w.id};
-      }
-    }
-    for (let i = snapshot.outdoor.nodes.length - 1; i >= 0; i--) {
-      const n = snapshot.outdoor.nodes[i];
-      const rad = n.kind === 'tent_base' ? 58 : 48;
+    for (let i = snapshot.survival.nodes.length - 1; i >= 0; i--) {
+      const n = snapshot.survival.nodes[i];
+      const rad = n.kind === 'shelter' ? 58 : 44;
       if (Math.hypot(x - n.x, y - n.y) <= rad) {
-        return {kind: 'outdoorNode', id: n.id};
+        return {kind: 'survivalNode', id: n.id};
       }
     }
     return {kind: 'floor', x, y};
@@ -554,7 +553,6 @@ export function hitTestBoard(x: number, y: number, snapshot: GameSnapshot): HitT
 export class PixelLibraryRenderer {
   private bgCanvas: HTMLCanvasElement;
   private masakBgCanvas: HTMLCanvasElement;
-  private outdoorBgCanvas: HTMLCanvasElement;
   private particles: LiveParticle[] = [];
   private seenBurstIds = new Set<string>();
   private interpPositions = new Map<string, {x: number; y: number}>();
@@ -565,19 +563,14 @@ export class PixelLibraryRenderer {
 
   constructor() {
     this.bgCanvas = document.createElement('canvas');
-    this.bgCanvas.width = BOARD_WIDTH;
-    this.bgCanvas.height = BOARD_HEIGHT;
+    this.bgCanvas.width = BOARD_WIDTH * 2;
+    this.bgCanvas.height = BOARD_HEIGHT * 2;
     this.prerenderStaticBackground();
 
     this.masakBgCanvas = document.createElement('canvas');
-    this.masakBgCanvas.width = BOARD_WIDTH;
-    this.masakBgCanvas.height = BOARD_HEIGHT;
+    this.masakBgCanvas.width = BOARD_WIDTH * 2;
+    this.masakBgCanvas.height = BOARD_HEIGHT * 2;
     this.prerenderMasakBackground();
-
-    this.outdoorBgCanvas = document.createElement('canvas');
-    this.outdoorBgCanvas.width = OUTDOOR_WIDTH;
-    this.outdoorBgCanvas.height = OUTDOOR_HEIGHT;
-    this.prerenderOutdoorBackground();
   }
 
   public getCamera(): CameraView {
@@ -593,6 +586,9 @@ export class PixelLibraryRenderer {
   private prerenderStaticBackground() {
     const ctx = this.bgCanvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.save();
+    ctx.scale(2, 2);
 
     // 1. Rich 3D-shaded Oak Floorboards with subtle radial studio lighting
     const plankW = 84;
@@ -853,11 +849,15 @@ export class PixelLibraryRenderer {
     ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('GERBANG KEAMANAN', ENTRANCE_POS.x, ENTRANCE_POS.y - 38);
+    ctx.restore();
   }
 
   private prerenderMasakBackground() {
     const ctx = this.masakBgCanvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.save();
+    ctx.scale(2, 2);
 
     // 1. Warm Ceramic & Terracotta Bistro Tiles
     const tile = 36;
@@ -1096,212 +1096,10 @@ export class PixelLibraryRenderer {
     ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('LOKET DRIVE-THRU', dx + dw / 2, dy + 23);
+    ctx.restore();
   }
 
-  private prerenderOutdoorBackground() {
-    const ctx = this.outdoorBgCanvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = true;
 
-    // 1. Lush Painterly Meadow Grass Base Gradient (2600x1600)
-    const grassGrad = ctx.createRadialGradient(1250, 780, 180, 1250, 780, 1650);
-    grassGrad.addColorStop(0, '#69994e');
-    grassGrad.addColorStop(0.55, '#4b7a39');
-    grassGrad.addColorStop(1, '#2c4f24');
-    ctx.fillStyle = grassGrad;
-    ctx.fillRect(0, 0, OUTDOOR_WIDTH, OUTDOOR_HEIGHT);
-
-    // 2. Organic Dappled Meadow Patches, Ferns & Forest Glades
-    const patches = [
-      {x: 1180, y: 740, rx: 320, ry: 220, col: 'rgba(163, 198, 108, 0.25)'},
-      {x: 1620, y: 540, rx: 280, ry: 180, col: 'rgba(145, 184, 92, 0.22)'},
-      {x: 840, y: 390, rx: 240, ry: 160, col: 'rgba(58, 99, 44, 0.24)'},
-      {x: 1920, y: 980, rx: 320, ry: 220, col: 'rgba(130, 175, 86, 0.2)'},
-      {x: 860, y: 1220, rx: 240, ry: 170, col: 'rgba(155, 190, 98, 0.22)'},
-      {x: 2050, y: 360, rx: 260, ry: 180, col: 'rgba(50, 88, 38, 0.28)'},
-    ];
-    for (const p of patches) {
-      ctx.fillStyle = p.col;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Dense grass tufts, boulders & wildflowers scattered across 2600x1600
-    for (let i = 0; i < 420; i++) {
-      const gx = ((i * 229 + 47) % (OUTDOOR_WIDTH - 100)) + 50;
-      const gy = ((i * 313 + 83) % (OUTDOOR_HEIGHT - 100)) + 50;
-      if (gx < 510 && gy > 520 && gy < 1340) continue;
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(38, 70, 30, 0.45)' : 'rgba(182, 214, 120, 0.35)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(gx, gy);
-      ctx.lineTo(gx - 3, gy - 6);
-      ctx.moveTo(gx, gy);
-      ctx.lineTo(gx + 3, gy - 5);
-      ctx.stroke();
-
-      if (i % 5 === 0) {
-        ctx.fillStyle = i % 10 === 0 ? '#fef08a' : i % 15 === 0 ? '#fbcfe8' : '#ffffff';
-        ctx.beginPath();
-        ctx.arc(gx + 6, gy - 2, 2.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (i % 19 === 0) {
-        ctx.fillStyle = 'rgba(71, 85, 105, 0.48)';
-        ctx.beginPath();
-        ctx.ellipse(gx - 10, gy + 4, 8, 5, 0.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // 3. Scenic Loop Gravel/Asphalt Road for Exploration Car!
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    const traceRoad = () => {
-      ctx.beginPath();
-      OUTDOOR_ROAD_WAYPOINTS.forEach(([rx, ry], idx) => {
-        if (idx === 0) ctx.moveTo(rx, ry);
-        else ctx.lineTo(rx, ry);
-      });
-    };
-    ctx.strokeStyle = 'rgba(87, 68, 44, 0.45)';
-    ctx.lineWidth = 88;
-    traceRoad();
-    ctx.stroke();
-
-    ctx.strokeStyle = '#52525b';
-    ctx.lineWidth = 70;
-    traceRoad();
-    ctx.stroke();
-
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 58;
-    traceRoad();
-    ctx.stroke();
-
-    ctx.setLineDash([22, 18]);
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 3;
-    traceRoad();
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-
-    // 4. Soft Winding Camp Footpaths
-    const drawTrail = (pts: Array<[number, number]>, width: number) => {
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(120, 86, 52, 0.36)';
-      ctx.lineWidth = width + 12;
-      ctx.beginPath();
-      pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-      ctx.stroke();
-
-      ctx.strokeStyle = '#c8a97e';
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-      ctx.stroke();
-    };
-
-    drawTrail([[1225, 725], [960, 810], [660, 880], [475, 880]], 34); // To Pier
-    drawTrail([[1225, 725], [1090, 635]], 34); // To Base Tenda
-    drawTrail([[1225, 725], [1395, 680], [1580, 480], [1840, 390]], 26); // To Woods & Iron
-
-    // 5. Central Camp Base Gravel & Lantern Clearing
-    const campGrad = ctx.createRadialGradient(1195, 710, 40, 1195, 710, 295);
-    campGrad.addColorStop(0, '#c8a87e');
-    campGrad.addColorStop(0.7, '#b28f64');
-    campGrad.addColorStop(1, 'rgba(148, 122, 82, 0)');
-    ctx.fillStyle = campGrad;
-    ctx.beginPath();
-    ctx.ellipse(1195, 710, 325, 225, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 6. Expanded Western Forest Lake + Sandy Pebble Shore
-    ctx.save();
-    ctx.fillStyle = '#d6bf96';
-    ctx.beginPath();
-    ctx.moveTo(0, 515);
-    ctx.bezierCurveTo(280, 495, 488, 560, 502, 745);
-    ctx.bezierCurveTo(512, 880, 498, 1120, 512, 1275);
-    ctx.bezierCurveTo(502, 1365, 310, 1410, 0, 1420);
-    ctx.closePath();
-    ctx.fill();
-
-    const waterGrad = ctx.createRadialGradient(230, 920, 45, 240, 920, 460);
-    waterGrad.addColorStop(0, '#1d6b7d');
-    waterGrad.addColorStop(0.65, '#19566b');
-    waterGrad.addColorStop(1, '#103749');
-    ctx.fillStyle = waterGrad;
-    ctx.beginPath();
-    ctx.moveTo(0, 534);
-    ctx.bezierCurveTo(265, 518, 468, 578, 478, 750);
-    ctx.bezierCurveTo(486, 885, 474, 1110, 486, 1260);
-    ctx.bezierCurveTo(476, 1345, 290, 1385, 0, 1392);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(218, 245, 250, 0.42)';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    for (const [rx, ry] of [
-      [482, 665],
-      [488, 790],
-      [490, 1020],
-      [496, 1165],
-    ]) {
-      ctx.fillStyle = '#4d7c3f';
-      for (let k = -2; k <= 2; k++) {
-        ctx.beginPath();
-        ctx.moveTo(rx + k * 4, ry + 8);
-        ctx.quadraticCurveTo(rx + k * 6, ry - 8, rx + k * 5, ry - 16);
-        ctx.lineTo(rx + k * 4 + 2, ry + 8);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-
-    // 7. Detailed 3D Wooden Fishing Pier (x: 345..520, y: 848..906)
-    ctx.fillStyle = 'rgba(10, 28, 38, 0.35)';
-    drawRoundedRect(ctx, 348, 856, 174, 56, 5);
-    ctx.fill();
-
-    const pierWood = ctx.createLinearGradient(345, 848, 345, 906);
-    pierWood.addColorStop(0, '#a66e46');
-    pierWood.addColorStop(1, '#734729');
-    ctx.fillStyle = pierWood;
-    drawRoundedRect(ctx, 345, 848, 174, 56, 5);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(54, 30, 14, 0.45)';
-    ctx.lineWidth = 1.4;
-    for (let px = 358; px < 514; px += 14) {
-      ctx.beginPath();
-      ctx.moveTo(px, 849);
-      ctx.lineTo(px, 903);
-      ctx.stroke();
-    }
-    for (const [mx, my] of [
-      [352, 850],
-      [352, 898],
-      [432, 850],
-      [432, 898],
-      [508, 850],
-      [508, 898],
-    ]) {
-      ctx.fillStyle = '#4b2a14';
-      ctx.beginPath();
-      ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#b77f54';
-      ctx.beginPath();
-      ctx.arc(mx - 1, my - 1.5, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
 
   private emitParticles(x: number, y: number, kind: string) {
     const colors: Record<string, string[]> = {
@@ -1354,40 +1152,37 @@ export class PixelLibraryRenderer {
     highEffects: boolean,
   ) {
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
-    // Dedicated Most Wanted Exterior Chase POV for Long Road
-    if (snapshot.gameRoom === 'long_road' && snapshot.longRoad) {
-      this.renderLongRoadChase(ctx, snapshot, timeSec, dt, highEffects);
-      return;
-    }
-
-    const isOutdoor = snapshot.gameRoom === 'outdoor';
+    const isSurvival = snapshot.gameRoom === 'survival';
+    const isSports = snapshot.gameRoom === 'sports';
     const isMasak = snapshot.gameRoom === 'rumah_masak';
-    const worldW = isOutdoor ? OUTDOOR_WIDTH : BOARD_WIDTH;
-    const worldH = isOutdoor ? OUTDOOR_HEIGHT : BOARD_HEIGHT;
+    const worldW = BOARD_WIDTH;
+    const worldH = BOARD_HEIGHT;
 
     const vw = ctx.canvas.width || BOARD_WIDTH;
     const vh = ctx.canvas.height || BOARD_HEIGHT;
     const coverScale = Math.max(vw / BOARD_WIDTH, vh / BOARD_HEIGHT);
     const isWideMobile = vw / vh > BOARD_WIDTH / BOARD_HEIGHT + 0.12;
 
-    // 1. Update Living 2.5D Camera POV (keeps crisp close-up zoom while panning Open World)
     const focusPlayer = snapshot.players.find((p) => p.id === mySlot) ?? snapshot.players[0];
-    const targetZoom = isOutdoor
+    const targetZoom = isSurvival
       ? focusPlayer?.drivingCar
-        ? 0.84
-        : snapshot.mode === 'local_coop'
-          ? 0.92
-          : isWideMobile
-            ? 0.96
-            : 1.02
-      : snapshot.mode === 'local_coop'
-        ? 1.03
+        ? 0.85
         : isWideMobile
-          ? 1.02
-          : 1.13;
+          ? 0.96
+          : 1.02
+      : isSports
+        ? isWideMobile
+          ? 0.96
+          : 1.02
+        : snapshot.mode === 'local_coop'
+          ? 1.03
+          : isWideMobile
+            ? 1.02
+            : 1.13;
 
-    const camLerp = Math.min(1, dt * 5.2);
+    const camLerp = Math.min(1, dt * 5.6);
     this.camera.zoom += (targetZoom - this.camera.zoom) * camLerp;
 
     const effectiveZoom = coverScale * this.camera.zoom;
@@ -1396,7 +1191,15 @@ export class PixelLibraryRenderer {
 
     let targetCamX = worldW / 2;
     let targetCamY = worldH / 2;
-    if (focusPlayer) {
+    if (isSurvival && focusPlayer) {
+      // Unbounded infinite camera tracking!
+      const lookAheadX = focusPlayer.isMoving ? (focusPlayer.facing === 'right' ? 42 : -42) : 0;
+      targetCamX = focusPlayer.x + lookAheadX;
+      targetCamY = focusPlayer.y;
+    } else if (isSports) {
+      targetCamX = BOARD_WIDTH / 2;
+      targetCamY = BOARD_HEIGHT / 2;
+    } else if (focusPlayer) {
       const lookAheadX = focusPlayer.isMoving ? (focusPlayer.facing === 'right' ? 38 : -38) : 0;
       const minX = Math.min(worldW / 2, halfViewW);
       const maxX = Math.max(worldW / 2, worldW - halfViewW);
@@ -1413,7 +1216,7 @@ export class PixelLibraryRenderer {
     this.lastEffectiveZoom = effectiveZoom;
 
     ctx.save();
-    ctx.fillStyle = isOutdoor ? '#213a1c' : '#2a1911';
+    ctx.fillStyle = isSurvival ? '#233b1d' : isSports ? '#0f172a' : '#2a1911';
     ctx.fillRect(0, 0, vw, vh);
 
     // Apply Camera POV Transform
@@ -1421,13 +1224,15 @@ export class PixelLibraryRenderer {
     ctx.scale(effectiveZoom, effectiveZoom);
     ctx.translate(-this.camera.x, -this.camera.y);
 
-    if (isOutdoor && snapshot.outdoor) {
-      this.renderOutdoorWorld(ctx, snapshot, timeSec, dt, highEffects);
+    if (isSurvival && snapshot.survival) {
+      this.renderSurvivalWorld(ctx, snapshot, timeSec, dt, highEffects, halfViewW, halfViewH);
+    } else if (isSports && snapshot.sports) {
+      this.renderSportsArena(ctx, snapshot, timeSec, dt, highEffects);
     } else {
-      // 2. Blit Pre-rendered 3D-shaded Indoor Background
-      ctx.drawImage(isMasak ? this.masakBgCanvas : this.bgCanvas, 0, 0);
+      // 2. Blit Pre-rendered 2x HD 3D-shaded Indoor Background
+      ctx.drawImage(isMasak ? this.masakBgCanvas : this.bgCanvas, 0, 0, BOARD_WIDTH, BOARD_HEIGHT);
 
-      // 3. Arched Window Sky (reflects Day -> Sunset -> Starry Night!)
+      // 3. Arched Window Sky
       this.drawWindowsSky(ctx, snapshot);
 
       // 4. Security Gate LEDs (Rumah Buku only)
@@ -1484,9 +1289,12 @@ export class PixelLibraryRenderer {
         );
       }
 
-      // 7. Messy Book Piles / Dirty Plates
+      // 7. Messy Book Piles / Dirty Plates + Dropped Items on Floor
       for (const mess of snapshot.messPiles) {
         this.drawMessPile(ctx, mess, snapshot.gameRoom, timeSec);
+      }
+      for (const drop of snapshot.droppedItems) {
+        this.drawDroppedItem(ctx, drop, snapshot.gameRoom, timeSec);
       }
 
       // 8. Depth-sorted Characters & Drive-Thru Vehicles
@@ -1558,7 +1366,7 @@ export class PixelLibraryRenderer {
     }
     ctx.globalAlpha = 1;
 
-    // 11. Floating Feedback Callouts (always crisp above lighting)
+    // 11. Floating Feedback Callouts
     const now = Date.now();
     for (const fb of snapshot.feedbacks) {
       const age = (now - fb.createdAt) / 1000;
@@ -1583,102 +1391,209 @@ export class PixelLibraryRenderer {
     }
 
     ctx.restore();
+
+    if (isSurvival && snapshot.survival) {
+      this.renderSurvivalMinimapAndMarkers(ctx, snapshot, mySlot, timeSec, vw, vh, effectiveZoom);
+    }
   }
 
-  private renderOutdoorWorld(
+  private drawDroppedItem(
+    ctx: CanvasRenderingContext2D,
+    drop: DroppedItem,
+    gameRoom: GameRoomId,
+    timeSec: number,
+  ) {
+    const bob = Math.sin(timeSec * 4 + drop.x * 0.03) * 1.5;
+    const isMasak = gameRoom === 'rumah_masak';
+    ctx.save();
+    ctx.translate(drop.x, drop.y);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 14, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isMasak) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, bob, 13, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = drop.color;
+      ctx.beginPath();
+      ctx.arc(0, bob - 2, 6, Math.PI, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = drop.color;
+      ctx.strokeStyle = '#1c120d';
+      ctx.lineWidth = 1.6;
+      drawRoundedRect(ctx, -11, -7 + bob, 22, 13, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(-8, -3 + bob, 16, 4);
+    }
+
+    this.drawTagBox(ctx, 0, 21, `${drop.item.title} · Ambil`, '#1e293b', '#fef3c7');
+    ctx.restore();
+  }
+
+  private renderSurvivalWorld(
     ctx: CanvasRenderingContext2D,
     snapshot: GameSnapshot,
     timeSec: number,
     dt: number,
     highEffects: boolean,
+    halfViewW: number,
+    halfViewH: number,
   ) {
-    const outdoor = snapshot.outdoor!;
-    const camp = outdoor.camp;
+    const surv = snapshot.survival!;
+    const minWorldX = this.camera.x - halfViewW - 140;
+    const maxWorldX = this.camera.x + halfViewW + 140;
+    const minWorldY = this.camera.y - halfViewH - 140;
+    const maxWorldY = this.camera.y + halfViewH + 140;
 
-    // 1. Pre-rendered Meadow, Loop Road, Trails & Lake Shore
-    ctx.drawImage(this.outdoorBgCanvas, 0, 0);
+    // 1. Infinite Ground Base & Procedural Chunk Terrain
+    ctx.fillStyle = '#3f6d31';
+    ctx.fillRect(minWorldX, minWorldY, maxWorldX - minWorldX, maxWorldY - minWorldY);
 
-    // 2. Animated Lake Ripples, Water Caustics & Swimming Fish Shadows
-    for (let i = 0; i < 8; i++) {
-      const rx = 120 + ((i * 77) % 300);
-      const ry = 630 + ((i * 93) % 580);
-      const pulse = (timeSec * 0.65 + i * 0.35) % 1;
-      ctx.strokeStyle = `rgba(186, 230, 253, ${0.32 * (1 - pulse)})`;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.ellipse(rx, ry, 10 + pulse * 24, 4 + pulse * 9, 0, 0, Math.PI * 2);
-      ctx.stroke();
+    const minCx = Math.floor(minWorldX / SURVIVAL_CHUNK_SIZE);
+    const maxCx = Math.floor(maxWorldX / SURVIVAL_CHUNK_SIZE);
+    const minCy = Math.floor(minWorldY / SURVIVAL_CHUNK_SIZE);
+    const maxCy = Math.floor(maxWorldY / SURVIVAL_CHUNK_SIZE);
 
-      const fx = 160 + ((i * 55 + timeSec * 18) % 230);
-      const fy = 660 + i * 74 + Math.sin(timeSec * 2 + i) * 7;
-      ctx.fillStyle = 'rgba(12, 42, 58, 0.48)';
-      ctx.beginPath();
-      ctx.ellipse(fx, fy, 9, 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Bamboo Dock Extension when upgraded via Bushcraft
-    if (camp.dockUpgraded) {
-      ctx.fillStyle = 'rgba(10, 28, 38, 0.32)';
-      drawRoundedRect(ctx, 285, 858, 70, 50, 4);
-      ctx.fill();
-      ctx.fillStyle = '#ca9a4e';
-      drawRoundedRect(ctx, 285, 851, 70, 50, 4);
-      ctx.fill();
-      ctx.strokeStyle = '#713f12';
-      ctx.lineWidth = 1.2;
-      for (let bx = 295; bx < 350; bx += 11) {
-        ctx.beginPath();
-        ctx.moveTo(bx, 852);
-        ctx.lineTo(bx, 900);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(352, 840, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 3. Depth-sorted Trees, Tent Base, Nodes, Exploration Car, Wildlife, Zombies & Explorers
     type DrawEntity = {y: number; draw: () => void};
     const drawList: DrawEntity[] = [];
 
-    for (const tree of OUTDOOR_TREES) {
-      drawList.push({
-        y: tree.y,
-        draw: () => this.drawOutdoorTree(ctx, tree.x, tree.y, tree.scale, tree.kind, timeSec),
-      });
-    }
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const x0 = cx * SURVIVAL_CHUNK_SIZE;
+        const y0 = cy * SURVIVAL_CHUNK_SIZE;
+        const shade = seededRand(cx, cy, 1);
 
-    if (camp.lanternsLit) {
-      for (const [lx, ly] of [
-        [1020, 680],
-        [1360, 630],
-        [1010, 815],
-        [1350, 820],
-      ]) {
-        drawList.push({
-          y: ly,
-          draw: () => this.drawCampLanternPost(ctx, lx, ly, timeSec),
-        });
+        // Subtle biome glade tint per chunk
+        ctx.fillStyle =
+          shade > 0.65
+            ? 'rgba(130, 178, 86, 0.16)'
+            : shade < 0.3
+              ? 'rgba(30, 58, 28, 0.18)'
+              : 'rgba(101, 163, 13, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(
+          x0 + SURVIVAL_CHUNK_SIZE * 0.5,
+          y0 + SURVIVAL_CHUNK_SIZE * 0.5,
+          220,
+          170,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+
+        // Infinite asphalt highway grid every 4 chunks!
+        if (Math.abs(cx) % 4 === 0) {
+          const rx = x0 + SURVIVAL_CHUNK_SIZE * 0.5;
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(rx - 38, y0, 76, SURVIVAL_CHUNK_SIZE);
+          ctx.fillStyle = '#fde047';
+          for (let ry = y0 + 18; ry < y0 + SURVIVAL_CHUNK_SIZE; ry += 48) {
+            ctx.fillRect(rx - 2, ry, 4, 24);
+          }
+        }
+        if (Math.abs(cy) % 4 === 0) {
+          const ry = y0 + SURVIVAL_CHUNK_SIZE * 0.5;
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x0, ry - 38, SURVIVAL_CHUNK_SIZE, 76);
+          ctx.fillStyle = '#fde047';
+          for (let rx = x0 + 18; rx < x0 + SURVIVAL_CHUNK_SIZE; rx += 48) {
+            ctx.fillRect(rx, ry - 2, 24, 4);
+          }
+        }
+
+        // Grass tufts & stones per chunk
+        for (let t = 0; t < 16; t++) {
+          const gx = x0 + 24 + seededRand(cx, cy, 20 + t) * (SURVIVAL_CHUNK_SIZE - 48);
+          const gy = y0 + 24 + seededRand(cx, cy, 50 + t) * (SURVIVAL_CHUNK_SIZE - 48);
+          ctx.strokeStyle = t % 2 === 0 ? 'rgba(28, 56, 22, 0.45)' : 'rgba(190, 224, 130, 0.32)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(gx, gy);
+          ctx.lineTo(gx - 3, gy - 6);
+          ctx.moveTo(gx, gy);
+          ctx.lineTo(gx + 3, gy - 5);
+          ctx.stroke();
+
+          if (t % 5 === 0) {
+            ctx.fillStyle = 'rgba(100, 116, 139, 0.5)';
+            ctx.beginPath();
+            ctx.ellipse(gx + 8, gy + 3, 7, 4.5, 0.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Procedural Pine/Oak Trees per chunk (keep clear of Origin Camp & highway centerlines)
+        const treeCount = cx === 0 && cy === 0 ? 4 : 6;
+        for (let k = 0; k < treeCount; k++) {
+          const tx = x0 + 48 + seededRand(cx, cy, 100 + k * 2) * (SURVIVAL_CHUNK_SIZE - 96);
+          const ty = y0 + 48 + seededRand(cx, cy, 101 + k * 2) * (SURVIVAL_CHUNK_SIZE - 96);
+          if (Math.hypot(tx, ty) < 220) continue;
+          if (Math.abs(cx) % 4 === 0 && Math.abs(tx - (x0 + SURVIVAL_CHUNK_SIZE * 0.5)) < 68) {
+            continue;
+          }
+          if (Math.abs(cy) % 4 === 0 && Math.abs(ty - (y0 + SURVIVAL_CHUNK_SIZE * 0.5)) < 68) {
+            continue;
+          }
+          const scale = 0.85 + seededRand(cx, cy, 130 + k) * 0.35;
+          const kind = seededRand(cx, cy, 150 + k) > 0.48 ? 'pine' : 'oak';
+          drawList.push({
+            y: ty,
+            draw: () => this.drawSurvivalTree(ctx, tx, ty, scale, kind, timeSec),
+          });
+        }
       }
     }
 
-    for (const node of outdoor.nodes) {
+    // 2. Origin Survival Base Pad
+    const campPad = ctx.createRadialGradient(0, -10, 30, 0, -10, 230);
+    campPad.addColorStop(0, 'rgba(180, 146, 98, 0.82)');
+    campPad.addColorStop(0.75, 'rgba(148, 120, 78, 0.45)');
+    campPad.addColorStop(1, 'rgba(148, 120, 78, 0)');
+    ctx.fillStyle = campPad;
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 230, 175, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Depth-sorted Nodes, Dropped Items, Car, Zombies & Survivors
+    for (const node of surv.nodes) {
+      if (
+        node.x < minWorldX - 80 ||
+        node.x > maxWorldX + 80 ||
+        node.y < minWorldY - 80 ||
+        node.y > maxWorldY + 80
+      ) {
+        continue;
+      }
       drawList.push({
         y: node.y,
-        draw: () => this.drawOutdoorNode(ctx, node, camp, timeSec),
+        draw: () => this.drawSurvivalNode(ctx, node, timeSec),
       });
     }
 
-    // Exploration Car
-    const carPos = this.smoothPos('outdoor-car', outdoor.car.x, outdoor.car.y, dt);
+    for (const drop of snapshot.droppedItems) {
+      drawList.push({
+        y: drop.y,
+        draw: () => this.drawDroppedItem(ctx, drop, 'survival', timeSec),
+      });
+    }
+
+    const carPos = this.smoothPos('survival-car', surv.car.x, surv.car.y, dt);
     drawList.push({
       y: carPos.y + 4,
       draw: () =>
-        this.drawOutdoorCar(
+        this.drawSurvivalCar(
           ctx,
-          outdoor.car,
+          surv.car,
           carPos.x,
           carPos.y,
           snapshot.dayProgress,
@@ -1686,20 +1601,11 @@ export class PixelLibraryRenderer {
         ),
     });
 
-    for (const wild of outdoor.wildlife) {
-      if (wild.state !== 'ROAMING') continue;
-      const pos = this.smoothPos(wild.id, wild.x, wild.y, dt);
-      drawList.push({
-        y: pos.y,
-        draw: () => this.drawOutdoorWildlife(ctx, wild, pos.x, pos.y, timeSec),
-      });
-    }
-
-    for (const z of outdoor.zombies) {
+    for (const z of surv.zombies) {
       const pos = this.smoothPos(z.id, z.x, z.y, dt);
       drawList.push({
         y: pos.y + 1,
-        draw: () => this.drawOutdoorZombie(ctx, z, pos.x, pos.y, timeSec),
+        draw: () => this.drawSurvivalZombie(ctx, z, pos.x, pos.y, timeSec),
       });
     }
 
@@ -1717,18 +1623,27 @@ export class PixelLibraryRenderer {
       item.draw();
     }
 
-    // 4. Outdoor Day/Night Lighting + Campfire Warmth + Weather Overlay (Rain/Fog/Storm Lightning)
-    this.drawOutdoorDayNightLighting(ctx, snapshot, camp, timeSec, highEffects);
-    this.drawOutdoorWeatherOverlay(
+    // 4. Dynamic Day/Night Lighting & Weather Overlay over Viewport Bounds
+    this.drawSurvivalDayNightLighting(
       ctx,
-      outdoor.weather,
-      outdoor.weatherIntensity,
-      outdoor.lightningFlash,
+      snapshot,
+      timeSec,
+      highEffects,
+      minWorldX,
+      minWorldY,
+      maxWorldX - minWorldX,
+      maxWorldY - minWorldY,
+    );
+    this.drawSurvivalWeatherOverlay(
+      ctx,
+      surv.weather,
+      surv.weatherIntensity,
+      surv.lightningFlash,
       timeSec,
     );
   }
 
-  private drawOutdoorTree(
+  private drawSurvivalTree(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
@@ -1741,13 +1656,11 @@ export class PixelLibraryRenderer {
     ctx.translate(x, y);
     ctx.scale(scale, scale);
 
-    // Soft dappled ground shadow
     ctx.fillStyle = 'rgba(18, 36, 16, 0.28)';
     ctx.beginPath();
     ctx.ellipse(8, 6, 36, 15, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Textured bark trunk
     const trunkGrad = ctx.createLinearGradient(-7, -38, 7, 4);
     trunkGrad.addColorStop(0, '#6d4429');
     trunkGrad.addColorStop(1, '#3e2312');
@@ -1792,90 +1705,17 @@ export class PixelLibraryRenderer {
     ctx.restore();
   }
 
-  private drawOutdoorTent(
+  private drawSurvivalNode(
     ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    dayProgress: number,
-  ) {
-    ctx.save();
-    ctx.translate(x, y);
-
-    // Tent ground shadow
-    ctx.fillStyle = 'rgba(20, 30, 18, 0.34)';
-    ctx.beginPath();
-    ctx.ellipse(6, 12, 52, 18, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Olive & cream 3D canvas A-frame tent
-    ctx.fillStyle = '#3f5732';
-    ctx.beginPath();
-    ctx.moveTo(-42, 8);
-    ctx.lineTo(-10, -44);
-    ctx.lineTo(36, -42);
-    ctx.lineTo(46, 6);
-    ctx.closePath();
-    ctx.fill();
-
-    const frontGrad = ctx.createLinearGradient(-42, -44, 16, 12);
-    frontGrad.addColorStop(0, '#c8b68e');
-    frontGrad.addColorStop(1, '#8c7a56');
-    ctx.fillStyle = frontGrad;
-    ctx.strokeStyle = '#2b2116';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(-42, 8);
-    ctx.lineTo(-10, -44);
-    ctx.lineTo(18, 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Interior tent doorway (warm lantern glow at dusk/night)
-    ctx.fillStyle = dayProgress >= 0.52 ? '#f59e0b' : '#261c12';
-    ctx.beginPath();
-    ctx.moveTo(-24, 9);
-    ctx.lineTo(-10, -24);
-    ctx.lineTo(4, 10);
-    ctx.closePath();
-    ctx.fill();
-
-    this.drawTagBox(ctx, 2, -56, 'Tenda Liburan', '#3f6212', '#fef3c7');
-    ctx.restore();
-  }
-
-  private drawCampLanternPost(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    timeSec: number,
-  ) {
-    ctx.fillStyle = '#452613';
-    drawRoundedRect(ctx, x - 3, y - 34, 6, 36, 2);
-    ctx.fill();
-    ctx.fillRect(x - 2, y - 34, 12, 4);
-    const sway = Math.sin(timeSec * 3 + x) * 1.2;
-    ctx.fillStyle = '#fef08a';
-    drawRoundedRect(ctx, x + 5 + sway, y - 30, 8, 11, 3);
-    ctx.fill();
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  }
-
-  private drawOutdoorNode(
-    ctx: CanvasRenderingContext2D,
-    node: OutdoorNode,
-    camp: OutdoorCampState,
+    node: SurvivalLootNode,
     timeSec: number,
   ) {
     const dim = node.cooldown > 0;
     ctx.save();
     ctx.translate(node.x, node.y);
-    if (dim) ctx.globalAlpha = 0.45;
+    if (dim) ctx.globalAlpha = 0.42;
 
-    if (node.kind === 'tent_base') {
-      // Enterable Tent Base with HP Bar
+    if (node.kind === 'shelter') {
       ctx.fillStyle = 'rgba(20, 30, 18, 0.36)';
       ctx.beginPath();
       ctx.ellipse(6, 14, 58, 21, 0, 0, Math.PI * 2);
@@ -1904,7 +1744,6 @@ export class PixelLibraryRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Warm entrance doorway
       ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
       ctx.moveTo(-27, 11);
@@ -1913,178 +1752,75 @@ export class PixelLibraryRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Base HP bar
-      const pct = Math.max(0, Math.min(1, camp.baseHp / Math.max(1, camp.baseMaxHp)));
-      ctx.fillStyle = '#1c1917';
-      drawRoundedRect(ctx, -38, -72, 76, 8, 4);
-      ctx.fill();
-      ctx.fillStyle = pct > 0.5 ? '#22c55e' : pct > 0.25 ? '#f59e0b' : '#ef4444';
-      drawRoundedRect(ctx, -36, -70, Math.max(4, Math.round(72 * pct)), 4, 2);
-      ctx.fill();
-
-      this.drawTagBox(ctx, 2, 30, 'Base Tenda · Masuk', '#365314', '#fef3c7');
-    } else if (node.kind === 'campfire') {
-      // Ash pit & stone ring (more stones at Lv.2)
+      this.drawTagBox(ctx, 2, 30, 'Shelter · Istirahat (+HP)', '#365314', '#fef3c7');
+    } else if (node.kind === 'stove') {
       ctx.fillStyle = 'rgba(20, 14, 10, 0.35)';
       ctx.beginPath();
-      ctx.ellipse(0, 6, 34, 15, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 6, 32, 14, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const stoneCount = camp.campfireLevel >= 2 ? 12 : 8;
-      for (let i = 0; i < stoneCount; i++) {
-        const ang = (Math.PI * 2 * i) / stoneCount;
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI * 2 * i) / 8;
         ctx.fillStyle = i % 2 === 0 ? '#78716c' : '#57534e';
         ctx.beginPath();
-        ctx.arc(Math.cos(ang) * 24, Math.sin(ang) * 11 + 2, 6, 0, Math.PI * 2);
+        ctx.arc(Math.cos(ang) * 22, Math.sin(ang) * 10 + 2, 5.5, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = '#5c3317';
-      ctx.fillRect(-14, -1, 28, 6);
-      ctx.fillRect(-4, -6, 8, 16);
+      ctx.fillRect(-13, -1, 26, 6);
 
       const fl = Math.sin(timeSec * 14) * 3;
       ctx.fillStyle = '#ea580c';
       ctx.beginPath();
-      ctx.moveTo(-12, 2);
-      ctx.quadraticCurveTo(-8, -22 - fl, 0, -28 - fl);
-      ctx.quadraticCurveTo(10, -20 + fl, 12, 2);
+      ctx.moveTo(-11, 2);
+      ctx.quadraticCurveTo(-7, -21 - fl, 0, -27 - fl);
+      ctx.quadraticCurveTo(9, -19 + fl, 11, 2);
       ctx.closePath();
       ctx.fill();
 
       ctx.fillStyle = '#fde047';
       ctx.beginPath();
-      ctx.moveTo(-6, 2);
-      ctx.quadraticCurveTo(-2, -14 + fl * 0.5, 0, -18 - fl * 0.5);
-      ctx.quadraticCurveTo(5, -12, 6, 2);
+      ctx.moveTo(-5, 2);
+      ctx.quadraticCurveTo(-2, -13 + fl * 0.5, 0, -17 - fl * 0.5);
+      ctx.quadraticCurveTo(5, -12, 5, 2);
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = '#3f2312';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(-22, 6);
-      ctx.lineTo(0, -34);
-      ctx.lineTo(22, 6);
-      ctx.stroke();
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.arc(0, -14, 9, 0, Math.PI);
-      ctx.fill();
-
-      this.drawTagBox(
-        ctx,
-        0,
-        28,
-        camp.campfireLevel >= 2 ? 'Api Unggun Lv.2 · Masak' : 'Api Unggun · Masak',
-        '#9a3412',
-        '#fef3c7',
-      );
-    } else if (node.kind === 'bushcraft_bench') {
+      this.drawTagBox(ctx, 0, 27, 'Kompor · Masak Makanan', '#9a3412', '#fef3c7');
+    } else if (node.kind === 'crate') {
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      drawRoundedRect(ctx, -30, -6, 64, 34, 6);
-      ctx.fill();
-      ctx.fillStyle = '#78350f';
-      drawRoundedRect(ctx, -32, -12, 64, 32, 6);
+      drawRoundedRect(ctx, -20, -4, 40, 26, 5);
       ctx.fill();
       ctx.fillStyle = '#b45309';
-      drawRoundedRect(ctx, -30, -16, 60, 24, 5);
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.8;
+      drawRoundedRect(ctx, -20, -12, 40, 26, 5);
       ctx.fill();
-      // 3x3 Minecraft crafting grid top graphic!
-      ctx.fillStyle = '#fef3c7';
-      drawRoundedRect(ctx, -20, -12, 20, 16, 2);
-      ctx.fill();
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 0.8;
-      for (let g = 1; g < 3; g++) {
-        ctx.beginPath();
-        ctx.moveTo(-20 + (20 * g) / 3, -12);
-        ctx.lineTo(-20 + (20 * g) / 3, 4);
-        ctx.moveTo(-20, -12 + (16 * g) / 3);
-        ctx.lineTo(0, -12 + (16 * g) / 3);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(8, -10, 12, 6);
-      this.drawTagBox(ctx, 0, 28, 'Meja Craft 3x3', '#78350f', '#ffffff');
-    } else if (node.kind === 'picnic_table') {
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      drawRoundedRect(ctx, -34, -8, 72, 36, 7);
-      ctx.fill();
-      ctx.fillStyle = '#92400e';
-      drawRoundedRect(ctx, -36, -14, 72, 34, 7);
-      ctx.fill();
-      ctx.fillStyle = '#fef2f2';
-      drawRoundedRect(ctx, -24, -12, 48, 28, 4);
-      ctx.fill();
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(-16, -10, 10, 24);
-      ctx.fillRect(6, -10, 10, 24);
-      this.drawTagBox(ctx, 0, 30, 'Meja Piknik · Sajikan', '#047857', '#ffffff');
-    } else if (node.kind === 'fishing_spot') {
-      const pulse = 1 + Math.sin(timeSec * 3.5 + node.x) * 0.14;
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(-6, 0, 16 * pulse, 8 * pulse, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(-6, Math.sin(timeSec * 4) * 2 - 2, 4.5, Math.PI, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(-6, Math.sin(timeSec * 4) * 2 - 2, 4.5, 0, Math.PI);
-      ctx.fill();
-      this.drawTagBox(ctx, 0, 24, `${node.label} · Pancing`, '#0369a1', '#ffffff');
-    } else if (node.kind === 'forage_wood') {
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.beginPath();
-      ctx.ellipse(0, 6, 22, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      for (const [lx, ly] of [
-        [-8, 2],
-        [4, 2],
-        [-2, -6],
-      ]) {
-        ctx.fillStyle = '#7c4724';
-        drawRoundedRect(ctx, lx - 10, ly - 4, 20, 8, 3);
-        ctx.fill();
-        ctx.fillStyle = '#d9b99b';
-        ctx.beginPath();
-        ctx.arc(lx + 9, ly, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      this.drawTagBox(ctx, 0, 23, dim ? 'Tumbuh...' : node.label, '#5c3317', '#fef3c7');
-    } else if (node.kind === 'forage_stone') {
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.beginPath();
-      ctx.ellipse(0, 6, 22, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#64748b';
-      ctx.beginPath();
-      ctx.ellipse(-6, 1, 13, 9, -0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#94a3b8';
-      ctx.beginPath();
-      ctx.ellipse(7, -2, 10, 7.5, 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      this.drawTagBox(ctx, 0, 23, dim ? 'Tumbuh...' : node.label, '#475569', '#ffffff');
-    } else if (node.kind === 'forage_iron') {
+      ctx.moveTo(-16, -8);
+      ctx.lineTo(16, 10);
+      ctx.moveTo(16, -8);
+      ctx.lineTo(-16, 10);
+      ctx.stroke();
+      this.drawTagBox(ctx, 0, 26, dim ? 'Kosong' : `${node.label} · Loot`, '#92400e', '#fef3c7');
+    } else if (node.kind === 'fridge') {
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.beginPath();
-      ctx.ellipse(0, 6, 24, 10, 0, 0, Math.PI * 2);
+      drawRoundedRect(ctx, -18, -4, 38, 24, 5);
       ctx.fill();
-      ctx.fillStyle = '#334155';
-      drawRoundedRect(ctx, -14, -7, 16, 13, 3);
+      ctx.fillStyle = '#0284c7';
+      ctx.strokeStyle = '#0c4a6e';
+      ctx.lineWidth = 1.8;
+      drawRoundedRect(ctx, -18, -11, 36, 24, 5);
       ctx.fill();
-      ctx.fillStyle = '#cbd5e1';
-      drawRoundedRect(ctx, -2, -10, 16, 12, 3);
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      drawRoundedRect(ctx, -18, -14, 36, 7, 3);
       ctx.fill();
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(-10, -4, 5, 4);
-      ctx.fillRect(4, -7, 6, 4);
-      this.drawTagBox(ctx, 0, 23, dim ? 'Pulih...' : node.label, '#1e293b', '#fde047');
-    } else if (node.kind === 'forage_herb') {
+      this.drawTagBox(ctx, 0, 25, dim ? 'Kosong' : `${node.label} · Loot`, '#0369a1', '#ffffff');
+    } else {
       ctx.fillStyle = '#15803d';
       for (const [bx, by, r] of [
         [-9, 2, 10],
@@ -2095,20 +1831,21 @@ export class PixelLibraryRenderer {
         ctx.arc(bx, by, r, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = '#fde047';
+      ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(-5, -4, 2.5, 0, Math.PI * 2);
-      ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
+      ctx.arc(-5, -4, 2.8, 0, Math.PI * 2);
+      ctx.arc(6, 0, 2.8, 0, Math.PI * 2);
+      ctx.arc(0, 3, 2.5, 0, Math.PI * 2);
       ctx.fill();
-      this.drawTagBox(ctx, 0, 23, dim ? 'Tumbuh...' : node.label, '#166534', '#fef3c7');
+      this.drawTagBox(ctx, 0, 24, dim ? 'Kosong' : `${node.label} · Petik`, '#166534', '#fef3c7');
     }
 
     ctx.restore();
   }
 
-  private drawOutdoorCar(
+  private drawSurvivalCar(
     ctx: CanvasRenderingContext2D,
-    car: OutdoorCarState,
+    car: SurvivalCarState,
     x: number,
     y: number,
     dayProgress: number,
@@ -2120,12 +1857,10 @@ export class PixelLibraryRenderer {
     ctx.save();
     ctx.rotate(car.angle);
 
-    // Ground shadow
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     drawRoundedRect(ctx, -38, -19, 80, 42, 10);
     ctx.fill();
 
-    // Headlight cones at dusk/night or when driven
     if (dayProgress >= 0.5 || car.driverId) {
       const beam = ctx.createLinearGradient(34, 0, 155, 0);
       beam.addColorStop(0, 'rgba(254, 240, 138, 0.5)');
@@ -2140,7 +1875,6 @@ export class PixelLibraryRenderer {
       ctx.fill();
     }
 
-    // 4 Rugged off-road tires
     ctx.fillStyle = '#0f172a';
     for (const [wx, wy] of [
       [-24, -22],
@@ -2152,7 +1886,6 @@ export class PixelLibraryRenderer {
       ctx.fill();
     }
 
-    // SUV / Jeep Body
     const bodyGrad = ctx.createLinearGradient(-36, -18, 36, 18);
     bodyGrad.addColorStop(0, '#f59e0b');
     bodyGrad.addColorStop(1, '#9a3412');
@@ -2163,7 +1896,6 @@ export class PixelLibraryRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Windshield & Roof
     ctx.fillStyle = '#1e293b';
     drawRoundedRect(ctx, -20, -14, 34, 28, 5);
     ctx.fill();
@@ -2171,12 +1903,10 @@ export class PixelLibraryRenderer {
     drawRoundedRect(ctx, 4, -12, 9, 24, 2);
     ctx.fill();
 
-    // Spare tire on rear
     ctx.fillStyle = '#18181b';
     drawRoundedRect(ctx, -40, -9, 5, 18, 2);
     ctx.fill();
 
-    // Headlights
     ctx.fillStyle = '#fef08a';
     ctx.fillRect(34, -14, 3, 7);
     ctx.fillRect(34, 7, 3, 7);
@@ -2187,16 +1917,16 @@ export class PixelLibraryRenderer {
       ctx,
       0,
       -34,
-      driver ? `${driver.name.split(' ')[0]} · Mobil Jelajah` : 'Mobil Jelajah · Naik',
+      driver ? `${driver.name.split(' ')[0]} · Kendaraan` : 'Mobil Survival · Naik',
       driver ? '#b45309' : '#1e3a2f',
       '#fef3c7',
     );
     ctx.restore();
   }
 
-  private drawOutdoorZombie(
+  private drawSurvivalZombie(
     ctx: CanvasRenderingContext2D,
-    z: OutdoorZombie,
+    z: SurvivalZombie,
     x: number,
     y: number,
     timeSec: number,
@@ -2216,14 +1946,12 @@ export class PixelLibraryRenderer {
     ctx.save();
     ctx.scale(z.facing === 'left' ? -1 : 1, 1);
 
-    // Legs
     ctx.fillStyle = '#1e293b';
     drawRoundedRect(ctx, -6, 2, 5, 11 + walk * 2.5, 2);
     ctx.fill();
     drawRoundedRect(ctx, 2, 2, 5, 11 - walk * 2.5, 2);
     ctx.fill();
 
-    // Tattered Coat/Torso
     ctx.fillStyle = z.hitFlash > 0 ? '#fecaca' : z.kind === 'brute' ? '#3f3f46' : '#365314';
     ctx.strokeStyle = '#090d07';
     ctx.lineWidth = 1.4;
@@ -2231,27 +1959,23 @@ export class PixelLibraryRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Outstretched zombie arms
     ctx.fillStyle = z.hitFlash > 0 ? '#fecaca' : '#65a30d';
     drawRoundedRect(ctx, 6, -8 + walk * 1.5, 12, 4.5, 2);
     ctx.fill();
     ctx.stroke();
 
-    // Zombie Head
     ctx.fillStyle = z.hitFlash > 0 ? '#fef2f2' : z.kind === 'runner' ? '#84cc16' : '#4d7c0f';
     ctx.beginPath();
     ctx.arc(0, -18, 8.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Glowing red/amber undead eyes
     ctx.fillStyle = z.kind === 'runner' ? '#ef4444' : '#fde047';
     ctx.beginPath();
     ctx.arc(3.8, -18.5, 1.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // HP Bar above zombie
     const pct = Math.max(0, Math.min(1, z.hp / Math.max(1, z.maxHp)));
     ctx.fillStyle = '#1c1917';
     drawRoundedRect(ctx, -18, -35, 36, 5.5, 2.5);
@@ -2263,7 +1987,7 @@ export class PixelLibraryRenderer {
     ctx.restore();
   }
 
-  private drawOutdoorWeatherOverlay(
+  private drawSurvivalWeatherOverlay(
     ctx: CanvasRenderingContext2D,
     weather: WeatherType,
     intensity: number,
@@ -2295,9 +2019,9 @@ export class PixelLibraryRenderer {
       ctx.beginPath();
       for (let i = 0; i < dropCount; i++) {
         const px = minX + (((i * 97 + timeSec * 440) % spanW + spanW) % spanW);
-        const py = minY + (((i * 151 + timeSec * 780) % spanH + spanH) % spanH);
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - 8, py + 19);
+        const ry = minY + (((i * 151 + timeSec * 780) % spanH + spanH) % spanH);
+        ctx.moveTo(px, ry);
+        ctx.lineTo(px - 8, ry + 19);
       }
       ctx.stroke();
     }
@@ -2308,164 +2032,316 @@ export class PixelLibraryRenderer {
     }
   }
 
-  private drawOutdoorWildlife(
-    ctx: CanvasRenderingContext2D,
-    wild: OutdoorWildlife,
-    x: number,
-    y: number,
-    timeSec: number,
-  ) {
-    ctx.save();
-    ctx.translate(x, y);
-    const dir = wild.facing === 'left' ? -1 : 1;
-
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.beginPath();
-    ctx.ellipse(0, 10, wild.species === 'deer' ? 16 : 10, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.save();
-    ctx.scale(dir, 1);
-    const hop = Math.abs(Math.sin(timeSec * 6 + wild.x * 0.05)) * 2.5;
-    ctx.translate(0, -hop);
-
-    if (wild.species === 'rabbit') {
-      ctx.fillStyle = '#f5f5f4';
-      ctx.strokeStyle = '#44403c';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.ellipse(-2, 0, 9, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(6, -5, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Long rabbit ears
-      ctx.beginPath();
-      ctx.ellipse(4, -13, 2, 6, -0.2, 0, Math.PI * 2);
-      ctx.ellipse(7.5, -13, 2, 6, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (wild.species === 'deer') {
-      ctx.fillStyle = '#b45309';
-      ctx.strokeStyle = '#451a03';
-      ctx.lineWidth = 1.3;
-      // Legs
-      ctx.fillRect(-10, 2, 3, 9);
-      ctx.fillRect(6, 2, 3, 9);
-      // Body & neck
-      drawRoundedRect(ctx, -13, -6, 24, 12, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#fef3c7';
-      ctx.beginPath();
-      ctx.arc(-4, -2, 1.4, 0, Math.PI * 2);
-      ctx.arc(2, -1, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#b45309';
-      ctx.beginPath();
-      ctx.arc(11, -11, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Antlers
-      ctx.strokeStyle = '#fde68a';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(10, -16);
-      ctx.lineTo(13, -24);
-      ctx.moveTo(11, -20);
-      ctx.lineTo(16, -21);
-      ctx.stroke();
-    } else {
-      // Wild duck
-      ctx.fillStyle = '#78350f';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 9, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#15803d';
-      ctx.beginPath();
-      ctx.arc(7, -6, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f59e0b';
-      ctx.beginPath();
-      ctx.moveTo(11, -6);
-      ctx.lineTo(16, -4.5);
-      ctx.lineTo(11, -3);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-
-    this.drawTagBox(ctx, 0, -28, `${wild.name} · Buru`, '#14532d', '#fef3c7');
-    ctx.restore();
-  }
-
-  private drawOutdoorDayNightLighting(
+  private drawSurvivalDayNightLighting(
     ctx: CanvasRenderingContext2D,
     snapshot: GameSnapshot,
-    camp: OutdoorCampState,
     timeSec: number,
     highEffects: boolean,
+    minX: number,
+    minY: number,
+    spanW: number,
+    spanH: number,
   ) {
     const p = snapshot.dayProgress;
     if (p >= 0.52 && p < 0.72) {
       const duskAlpha = ((p - 0.52) / 0.2) * 0.2;
       ctx.fillStyle = `rgba(217, 119, 6, ${duskAlpha})`;
-      ctx.fillRect(0, 0, OUTDOOR_WIDTH, OUTDOOR_HEIGHT);
+      ctx.fillRect(minX, minY, spanW, spanH);
     } else if (p >= 0.72) {
       const nightStrength = Math.min(1, (p - 0.72) / 0.1);
       ctx.fillStyle = `rgba(10, 18, 42, ${0.42 * nightStrength})`;
-      ctx.fillRect(0, 0, OUTDOOR_WIDTH, OUTDOOR_HEIGHT);
+      ctx.fillRect(minX, minY, spanW, spanH);
     }
 
-    if (highEffects) {
-      const fireBoost = p >= 0.72 ? 0.54 : p >= 0.52 ? 0.38 : 0.24;
-      const lights = [
-        {x: 1225, y: 715, r: camp.campfireLevel >= 2 ? 235 : 185, a: fireBoost},
-        {x: OUTDOOR_TENT_POS.x, y: OUTDOOR_TENT_POS.y, r: 150, a: p >= 0.52 ? 0.36 : 0.16},
-      ];
-      if (camp.dockUpgraded) {
-        lights.push({x: 352, y: 840, r: 120, a: p >= 0.52 ? 0.35 : 0.16});
-      }
-      if (camp.lanternsLit) {
-        for (const [lx, ly] of [
-          [1020, 680],
-          [1360, 630],
-          [1010, 815],
-          [1350, 820],
-        ]) {
-          lights.push({x: lx, y: ly, r: 125, a: p >= 0.52 ? 0.38 : 0.18});
-        }
-      }
-
+    if (highEffects && snapshot.survival) {
+      const fireBoost = p >= 0.72 ? 0.54 : p >= 0.52 ? 0.38 : 0.22;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      for (const l of lights) {
-        const fl = Math.sin(timeSec * 4 + l.x) * 5;
-        const g = ctx.createRadialGradient(l.x, l.y, 10, l.x, l.y, l.r + fl);
-        g.addColorStop(0, `rgba(253, 224, 110, ${l.a})`);
-        g.addColorStop(0.55, `rgba(249, 115, 22, ${l.a * 0.35})`);
+      for (const node of snapshot.survival.nodes) {
+        if (node.kind !== 'stove' && node.kind !== 'shelter') continue;
+        if (node.x < minX - 240 || node.x > minX + spanW + 240) continue;
+        const r = node.kind === 'stove' ? 190 : 145;
+        const fl = Math.sin(timeSec * 4 + node.x) * 5;
+        const g = ctx.createRadialGradient(node.x, node.y, 10, node.x, node.y, r + fl);
+        g.addColorStop(0, `rgba(253, 224, 110, ${fireBoost})`);
+        g.addColorStop(0.55, `rgba(249, 115, 22, ${fireBoost * 0.35})`);
         g.addColorStop(1, 'rgba(249, 115, 22, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(l.x, l.y, l.r + fl, 0, Math.PI * 2);
+        ctx.arc(node.x, node.y, r + fl, 0, Math.PI * 2);
         ctx.fill();
-      }
-
-      if (p >= 0.48) {
-        for (let i = 0; i < 24; i++) {
-          const fx = 640 + ((i * 173) % 1580) + Math.sin(timeSec * 1.4 + i) * 24;
-          const fy = 220 + ((i * 129) % 1080) + Math.cos(timeSec * 1.2 + i * 2) * 18;
-          const glow = 0.35 + 0.55 * Math.abs(Math.sin(timeSec * 2.8 + i));
-          ctx.fillStyle = `rgba(254, 240, 138, ${glow})`;
-          ctx.beginPath();
-          ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
       ctx.restore();
     }
+  }
+
+  private renderSportsArena(
+    ctx: CanvasRenderingContext2D,
+    snapshot: GameSnapshot,
+    timeSec: number,
+    _dt: number,
+    highEffects: boolean,
+  ) {
+    const sp: SportsState = snapshot.sports!;
+    const isPadel = sp.discipline === 'padel';
+    const spec = SPORTS_PROFILES[sp.discipline];
+    const c = SPORTS_COURT;
+
+    // 1. Arena Perimeter Floor
+    const floorGrad = ctx.createRadialGradient(500, 310, 80, 500, 310, 620);
+    floorGrad.addColorStop(0, isPadel ? '#1e293b' : '#1b3123');
+    floorGrad.addColorStop(1, '#090d16');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+
+    // 2. Court Surface
+    const courtW = c.right - c.left;
+    const courtH = c.bottom - c.top;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    drawRoundedRect(ctx, c.left - 8, c.top - 4, courtW + 16, courtH + 16, 12);
+    ctx.fill();
+
+    const courtGrad = ctx.createLinearGradient(0, c.top, 0, c.bottom);
+    if (isPadel) {
+      courtGrad.addColorStop(0, '#0284c7');
+      courtGrad.addColorStop(0.5, '#0369a1');
+      courtGrad.addColorStop(1, '#0c4a6e');
+    } else {
+      courtGrad.addColorStop(0, '#166534');
+      courtGrad.addColorStop(0.5, '#15803d');
+      courtGrad.addColorStop(1, '#14532d');
+    }
+    ctx.fillStyle = courtGrad;
+    drawRoundedRect(ctx, c.left, c.top, courtW, courtH, 6);
+    ctx.fill();
+
+    // 3. White Crisp Court Lines
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(c.left + 8, c.top + 8, courtW - 16, courtH - 16);
+
+    ctx.lineWidth = 2;
+    // Service lines & center divider
+    ctx.beginPath();
+    ctx.moveTo(c.left + 8, c.netY - 70);
+    ctx.lineTo(c.right - 8, c.netY - 70);
+    ctx.moveTo(c.left + 8, c.netY + 70);
+    ctx.lineTo(c.right - 8, c.netY + 70);
+    ctx.moveTo(c.centerX, c.top + 8);
+    ctx.lineTo(c.centerX, c.netY - 70);
+    ctx.moveTo(c.centerX, c.netY + 70);
+    ctx.lineTo(c.centerX, c.bottom - 8);
+    ctx.stroke();
+
+    // Doubles alley lines for Badminton
+    if (!isPadel) {
+      ctx.beginPath();
+      ctx.moveTo(c.left + 38, c.top + 8);
+      ctx.lineTo(c.left + 38, c.bottom - 8);
+      ctx.moveTo(c.right - 38, c.top + 8);
+      ctx.lineTo(c.right - 38, c.bottom - 8);
+      ctx.stroke();
+    }
+
+    // 4. Padel Panoramic Glass Walls & Flash on Rebound
+    if (isPadel) {
+      const flash = sp.wallFlashTimer > 0;
+      ctx.strokeStyle = flash ? '#38bdf8' : 'rgba(186, 230, 253, 0.72)';
+      ctx.lineWidth = flash ? 6 : 4;
+      ctx.strokeRect(c.left - 3, c.top - 3, courtW + 6, courtH + 6);
+
+      ctx.fillStyle = flash ? 'rgba(56, 189, 248, 0.25)' : 'rgba(186, 230, 253, 0.1)';
+      ctx.fillRect(c.left - 3, c.top - 14, courtW + 6, 12);
+      ctx.fillRect(c.left - 12, c.top - 3, 10, courtH + 6);
+      ctx.fillRect(c.right + 2, c.top - 3, 10, courtH + 6);
+    }
+
+    // 5. Overhead Stadium Spotlight Bloom
+    if (highEffects) {
+      const glow = ctx.createRadialGradient(c.centerX, c.netY, 30, c.centerX, c.netY, 340);
+      glow.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+      glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(c.left, c.top, courtW, courtH);
+    }
+
+    // 6. Opponent (P2 / AI) above net
+    const p2 = snapshot.players[1] ?? {
+      characterId: (snapshot.players[0]?.characterId === 'rama' ? 'nona' : 'rama') as CharacterId,
+      name: snapshot.mode === 'solo' ? 'Lawan AI' : 'Player 2',
+    };
+    this.drawSportsPlayer(
+      ctx,
+      sp.p2X,
+      sp.p2Y,
+      p2.characterId,
+      'down',
+      sp.p2SwingTimer,
+      snapshot.mode === 'solo' ? 'AI' : p2.name.split(' ')[0],
+      '#1e3a5f',
+      timeSec,
+    );
+
+    // 7. Center Net (HD mesh grid + height shadow)
+    const netH = spec.netHeight * 0.7;
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.fillRect(c.left - 8, c.netY + 2, courtW + 16, 7);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.24)';
+    ctx.fillRect(c.left - 4, c.netY - netH, courtW + 8, netH);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let nx = c.left; nx <= c.right; nx += 14) {
+      ctx.moveTo(nx, c.netY - netH);
+      ctx.lineTo(nx, c.netY);
+    }
+    for (let ny = c.netY - netH + 6; ny < c.netY; ny += 6) {
+      ctx.moveTo(c.left - 4, ny);
+      ctx.lineTo(c.right + 4, ny);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(c.left - 6, c.netY - netH);
+    ctx.lineTo(c.right + 6, c.netY - netH);
+    ctx.stroke();
+    // Net Posts
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(c.left - 10, c.netY - netH - 4, 8, netH + 8);
+    ctx.fillRect(c.right + 2, c.netY - netH - 4, 8, netH + 8);
+
+    // 8. Player 1 below net
+    const p1 = snapshot.players[0];
+    this.drawSportsPlayer(
+      ctx,
+      sp.p1X,
+      sp.p1Y,
+      p1?.characterId ?? 'rama',
+      'up',
+      sp.p1SwingTimer,
+      p1?.name.split(' ')[0] ?? 'Rama',
+      '#1e3a2f',
+      timeSec,
+    );
+
+    // 9. Shuttlecock / Padel Ball + Motion Trail + Ground Shadow (3D z elevation!)
+    const shadowScale = clamp(1 - sp.ballZ / 220, 0.35, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(sp.ballX, sp.ballY + 3, 9 * shadowScale, 4.5 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const bx = sp.ballX;
+    const by = sp.ballY - sp.ballZ * 0.72;
+    const speedMag = Math.hypot(sp.ballVx, sp.ballVy);
+    if (highEffects && speedMag > 80) {
+      const tx = bx - sp.ballVx * 0.045;
+      const ty = by - (sp.ballVy - sp.ballVz * 0.72) * 0.045;
+      const trailGrad = ctx.createLinearGradient(tx, ty, bx, by);
+      trailGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      trailGrad.addColorStop(1, isPadel ? 'rgba(250, 204, 21, 0.55)' : 'rgba(248, 250, 252, 0.55)');
+      ctx.strokeStyle = trailGrad;
+      ctx.lineWidth = isPadel ? 9 : 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+
+    if (isPadel) {
+      const bg = ctx.createRadialGradient(bx - 2, by - 2, 1, bx, by, 8.5);
+      bg.addColorStop(0, '#fef9c3');
+      bg.addColorStop(0.65, '#eab308');
+      bg.addColorStop(1, '#854d0e');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bx, by, 7.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    } else {
+      // Feathered Badminton Shuttlecock
+      ctx.save();
+      ctx.translate(bx, by);
+      const ang = Math.atan2(sp.ballVy, sp.ballVx) + Math.PI * 0.5;
+      ctx.rotate(ang);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-6, -8);
+      ctx.lineTo(6, -8);
+      ctx.lineTo(3, 2);
+      ctx.lineTo(-3, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(0, 3.5, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 10. Status Banner (Serve / Score Point!)
+    if (sp.statusBanner) {
+      this.drawTagBox(ctx, c.centerX, 42, sp.statusBanner, '#1c1917', '#fef3c7');
+    }
+  }
+
+  private drawSportsPlayer(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    characterId: CharacterId,
+    facingCourt: 'up' | 'down',
+    swingTimer: number,
+    label: string,
+    tagColor: string,
+    timeSec: number,
+  ) {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 16, 15, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawDetailedCharacter(ctx, {
+      x,
+      y,
+      facing: 'right',
+      walkPhase: timeSec * 5,
+      isMoving: false,
+      variant: characterId,
+      scale: 1.08,
+    });
+
+    // Racket Swing Visual
+    const swingAngle =
+      swingTimer > 0
+        ? Math.sin((swingTimer / 0.24) * Math.PI) * (facingCourt === 'up' ? -1.4 : 1.4)
+        : 0.2;
+    ctx.save();
+    ctx.translate(x + 12, y - 4);
+    ctx.rotate(swingAngle);
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 4);
+    ctx.lineTo(0, -14);
+    ctx.stroke();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, -23, 8, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    this.drawTagBox(ctx, x, y + 30, label, tagColor, '#ffffff');
   }
 
   private drawWindowsSky(ctx: CanvasRenderingContext2D, snapshot: GameSnapshot) {
@@ -3141,23 +3017,7 @@ export class PixelLibraryRenderer {
     ctx.stroke();
 
     const isMasak = gameRoom === 'rumah_masak';
-    const isOutdoor = gameRoom === 'outdoor';
-
-    // Fishing rod & cast line while fishing in Outdoor
-    if (isOutdoor && p.activeTask?.type === 'FISH') {
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(x - 6, y - 4);
-      ctx.lineTo(x - 36, y - 26);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x - 36, y - 26);
-      ctx.lineTo(x - 42, y + 6);
-      ctx.stroke();
-    }
+    const isSurvival = gameRoom === 'survival';
 
     drawDetailedCharacter(ctx, {
       x,
@@ -3169,66 +3029,17 @@ export class PixelLibraryRenderer {
       scale: 1.12,
       carryingBooks: p.carriedBooks.map((b) => ({color: SHELF_MAP[b.genre]?.color ?? '#16a34a'})),
       asChef: isMasak,
-      asExplorer: isOutdoor,
+      asExplorer: isSurvival,
       dishes: isMasak,
     });
 
-    // Equipped Crafted Weapon Visual in Outdoor
-    if (isOutdoor && p.equippedWeapon !== 'tangan') {
-      const dir = p.facing === 'left' ? -1 : 1;
-      const swing = p.attackAnimTimer > 0 ? Math.sin((p.attackAnimTimer / 0.24) * Math.PI) * 1.1 : 0;
-      const weaponDef = WEAPON_CATALOG[p.equippedWeapon];
-      ctx.save();
-      ctx.translate(x + dir * 11, y - 2);
-      ctx.rotate(dir * (0.25 + swing));
-      if (p.equippedWeapon === 'busur_panah') {
-        ctx.strokeStyle = '#92400e';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.arc(0, 0, 12, -Math.PI * 0.45, Math.PI * 0.45);
-        ctx.stroke();
-        ctx.strokeStyle = '#fef3c7';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(1, -11);
-        ctx.lineTo(1, 11);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(-1.5, -16, 3, 18);
-        ctx.fillStyle = weaponDef.color;
-        if (p.equippedWeapon === 'pedang_besi') {
-          ctx.fillRect(-2, -26, 4, 16);
-          ctx.fillStyle = '#f59e0b';
-          ctx.fillRect(-5, -10, 10, 3);
-        } else if (p.equippedWeapon === 'kapak_rimba') {
-          drawRoundedRect(ctx, -2, -22, 10, 9, 2);
-          ctx.fill();
-        } else if (p.equippedWeapon === 'tombak_batu') {
-          ctx.fillStyle = '#78350f';
-          ctx.fillRect(-1.2, -24, 2.4, 26);
-          ctx.fillStyle = '#94a3b8';
-          ctx.beginPath();
-          ctx.moveTo(-4, -22);
-          ctx.lineTo(0, -32);
-          ctx.lineTo(4, -22);
-          ctx.closePath();
-          ctx.fill();
-        } else {
-          drawRoundedRect(ctx, -3, -22, 6, 12, 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    }
-
     const tagBg =
-      p.id === 'p1' ? (isOutdoor ? '#2d5a27' : isMasak ? '#7c2d12' : '#1e3a2f') : '#1e3a5f';
+      p.id === 'p1' ? (isSurvival ? '#2d5a27' : isMasak ? '#7c2d12' : '#1e3a2f') : '#1e3a5f';
     const tagText = `${p.id.toUpperCase()} · ${p.name}`;
     this.drawTagBox(ctx, x, y + 31, tagText, tagBg, '#fef3c7');
 
-    // Outdoor Health Bar under tag
-    if (isOutdoor) {
+    // Survival Health Bar above character
+    if (isSurvival) {
       const hpPct = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
       ctx.fillStyle = '#1c1917';
       drawRoundedRect(ctx, x - 20, y - 34, 40, 6, 3);
@@ -3257,554 +3068,253 @@ export class PixelLibraryRenderer {
     }
   }
 
-  // ---- LONG ROAD: MOST WANTED EXTERIOR CHASE CAMERA RENDERER ----
+  // ---- SURVIVAL HD CO-OP RADAR MINIMAP & PARTNER BEACON ----
 
-  private renderLongRoadChase(
+  private renderSurvivalMinimapAndMarkers(
     ctx: CanvasRenderingContext2D,
     snapshot: GameSnapshot,
+    mySlot: PlayerSlotId,
     timeSec: number,
-    _dt: number,
-    highEffects: boolean,
+    vw: number,
+    vh: number,
+    effectiveZoom: number,
   ) {
-    const lr: LongRoadState = snapshot.longRoad!;
-    const vw = ctx.canvas.width || BOARD_WIDTH;
-    const vh = ctx.canvas.height || BOARD_HEIGHT;
-    const p = snapshot.dayProgress;
-    const isNight = p >= 0.72;
-    const isSunset = p >= 0.48 && p < 0.72;
+    const surv = snapshot.survival;
+    if (!surv) return;
 
-    const horizonY = vh * (0.43 - lr.trackHill * 0.05);
-    const roadBottomW = vw * 1.08;
-    const roadTopW = vw * 0.075;
+    const focusPlayer = snapshot.players.find((p) => p.id === mySlot) ?? snapshot.players[0];
+    if (!focusPlayer) return;
 
-    // 1. Dynamic Sky Backdrop (Morning -> Noon -> Most Wanted Sunset -> Neon Night)
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 12);
-    if (isNight) {
-      skyGrad.addColorStop(0, '#070b19');
-      skyGrad.addColorStop(0.6, '#172554');
-      skyGrad.addColorStop(1, '#1e1b4b');
-    } else if (isSunset) {
-      skyGrad.addColorStop(0, '#431407');
-      skyGrad.addColorStop(0.45, '#c2410c');
-      skyGrad.addColorStop(1, '#fbbf24');
-    } else {
-      skyGrad.addColorStop(0, '#0284c7');
-      skyGrad.addColorStop(0.65, '#38bdf8');
-      skyGrad.addColorStop(1, '#fef3c7');
-    }
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, vw, horizonY + 14);
+    const uiScale = clamp(Math.min(vw, vh) / 620, 0.8, 1.9);
 
-    // Sun / Moon & Stars
-    const sunX = vw * 0.5 + lr.trackCurve * vw * 0.08;
-    const sunY = horizonY * (isNight ? 0.34 : isSunset ? 0.8 : 0.42);
-    if (isNight) {
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      for (let i = 0; i < 36; i++) {
-        const sx = ((i * 193 + 37) % vw);
-        const sy = ((i * 71 + 19) % Math.max(40, horizonY - 20));
-        ctx.fillRect(sx, sy, (i % 3) + 1, (i % 3) + 1);
-      }
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(sunX, sunY, 22, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      const sunGlow = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 90);
-      sunGlow.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
-      sunGlow.addColorStop(0.4, isSunset ? 'rgba(251, 146, 60, 0.45)' : 'rgba(253, 224, 71, 0.28)');
-      sunGlow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-      ctx.fillStyle = sunGlow;
-      ctx.beginPath();
-      ctx.arc(sunX, sunY, 90, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    // 1. Off-screen Co-op Partner Directional Edge Beacon
+    for (const p of snapshot.players) {
+      if (p.id === mySlot) continue;
+      const sx = vw / 2 + (p.x - this.camera.x) * effectiveZoom;
+      const sy = vh / 2 + (p.y - this.camera.y) * effectiveZoom;
+      const pad = 42 * uiScale;
+      if (sx >= pad && sx <= vw - pad && sy >= pad && sy <= vh - pad) continue;
 
-    // Distant Mountain Ridge / City Skyline Silhouette
-    ctx.fillStyle = isNight ? '#0f172a' : isSunset ? '#451a03' : '#1e3a2f';
-    ctx.beginPath();
-    ctx.moveTo(0, horizonY + 6);
-    for (let x = 0; x <= vw + 40; x += 48) {
-      const h =
-        lr.biome === 'Kota Pesisir' || lr.biome === 'Tol Malam'
-          ? 18 + ((x * 7) % 38)
-          : 14 + Math.sin(x * 0.012 - lr.trackCurve) * 24 + Math.cos(x * 0.03) * 10;
-      ctx.lineTo(x, horizonY - Math.max(8, h));
-    }
-    ctx.lineTo(vw, horizonY + 6);
-    ctx.closePath();
-    ctx.fill();
-
-    // 2. Ground Meadow / Coastal Terrain
-    const groundGrad = ctx.createLinearGradient(0, horizonY, 0, vh);
-    if (isNight) {
-      groundGrad.addColorStop(0, '#0c1a14');
-      groundGrad.addColorStop(1, '#09110d');
-    } else if (lr.biome === 'Kota Pesisir') {
-      groundGrad.addColorStop(0, '#9a8c6c');
-      groundGrad.addColorStop(1, '#57534e');
-    } else {
-      groundGrad.addColorStop(0, '#365e2d');
-      groundGrad.addColorStop(1, '#24411e');
-    }
-    ctx.fillStyle = groundGrad;
-    ctx.fillRect(0, horizonY, vw, vh - horizonY);
-
-    // 3. Perspective Scanline / Strip Road Projection (Vanishing Point Highway)
-    const strips = 48;
-    const roadOffsetBase = -lr.playerX * vw * 0.36;
-
-    interface StripGeom {
-      y1: number;
-      y2: number;
-      cx1: number;
-      cx2: number;
-      w1: number;
-      w2: number;
-      z: number;
-      band: boolean;
-    }
-    const geoms: StripGeom[] = [];
-
-    for (let i = 0; i < strips; i++) {
-      const t1 = i / strips; // 0 = horizon, 1 = bottom
-      const t2 = (i + 1) / strips;
-      // Perspective non-linear mapping
-      const p1 = Math.pow(t1, 1.85);
-      const p2 = Math.pow(t2, 1.85);
-      const y1 = horizonY + p1 * (vh - horizonY);
-      const y2 = horizonY + p2 * (vh - horizonY);
-
-      const z1 = 14 / Math.max(0.035, p1); // approx meters ahead
-      const curveShift1 = lr.trackCurve * vw * 0.24 * Math.pow(1 - t1, 1.8);
-      const curveShift2 = lr.trackCurve * vw * 0.24 * Math.pow(1 - t2, 1.8);
-
-      const cx1 = vw / 2 + roadOffsetBase * t1 + curveShift1;
-      const cx2 = vw / 2 + roadOffsetBase * t2 + curveShift2;
-      const w1 = roadTopW + (roadBottomW - roadTopW) * t1;
-      const w2 = roadTopW + (roadBottomW - roadTopW) * t2;
-
-      const worldZ = lr.distanceMeters + z1;
-      const band = Math.floor(worldZ / 8) % 2 === 0;
-      geoms.push({y1, y2, cx1, cx2, w1, w2, z: z1, band});
-    }
-
-    for (const g of geoms) {
-      // Shoulder Rumble Curbs
-      ctx.fillStyle = g.band ? '#dc2626' : '#f8fafc';
-      ctx.beginPath();
-      ctx.moveTo(g.cx1 - g.w1 * 0.54, g.y1);
-      ctx.lineTo(g.cx1 + g.w1 * 0.54, g.y1);
-      ctx.lineTo(g.cx2 + g.w2 * 0.54, g.y2 + 1);
-      ctx.lineTo(g.cx2 - g.w2 * 0.54, g.y2 + 1);
-      ctx.closePath();
-      ctx.fill();
-
-      // Asphalt Surface
-      ctx.fillStyle = g.band ? '#27272a' : '#1f2937';
-      ctx.beginPath();
-      ctx.moveTo(g.cx1 - g.w1 * 0.5, g.y1);
-      ctx.lineTo(g.cx1 + g.w1 * 0.5, g.y1);
-      ctx.lineTo(g.cx2 + g.w2 * 0.5, g.y2 + 1);
-      ctx.lineTo(g.cx2 - g.w2 * 0.5, g.y2 + 1);
-      ctx.closePath();
-      ctx.fill();
-
-      // Dashed Highway Lane Stripes (4 lanes)
-      if (g.band) {
-        ctx.fillStyle = '#fde047';
-        for (const laneFrac of [-0.18, 0.18]) {
-          const sw1 = Math.max(1.5, g.w1 * 0.015);
-          const sw2 = Math.max(2, g.w2 * 0.015);
-          ctx.beginPath();
-          ctx.moveTo(g.cx1 + g.w1 * laneFrac - sw1, g.y1);
-          ctx.lineTo(g.cx1 + g.w1 * laneFrac + sw1, g.y1);
-          ctx.lineTo(g.cx2 + g.w2 * laneFrac + sw2, g.y2 + 1);
-          ctx.lineTo(g.cx2 + g.w2 * laneFrac - sw2, g.y2 + 1);
-          ctx.closePath();
-          ctx.fill();
-        }
-        // Center double line
-        ctx.fillStyle = '#f8fafc';
-        const cw1 = Math.max(1, g.w1 * 0.01);
-        const cw2 = Math.max(1.5, g.w2 * 0.01);
-        ctx.beginPath();
-        ctx.moveTo(g.cx1 - cw1, g.y1);
-        ctx.lineTo(g.cx1 + cw1, g.y1);
-        ctx.lineTo(g.cx2 + cw2, g.y2 + 1);
-        ctx.lineTo(g.cx2 - cw2, g.y2 + 1);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    // Helper: map world distance ahead (relZ in 4..400m) to perspective screen coords
-    const projectZ = (relZ: number) => {
-      const pVal = clamp(14 / Math.max(6, relZ), 0.035, 1.15);
-      const t = Math.pow(pVal, 1 / 1.85);
-      const y = horizonY + Math.pow(t, 1.85) * (vh - horizonY);
-      const curveShift = lr.trackCurve * vw * 0.24 * Math.pow(Math.max(0, 1 - t), 1.8);
-      const cx = vw / 2 + roadOffsetBase * t + curveShift;
-      const roadW = roadTopW + (roadBottomW - roadTopW) * t;
-      return {y, cx, roadW, scale: t};
-    };
-
-    // 4. Starting House Diorama ("Depan Rumah") when near start line!
-    if (lr.distanceMeters < 185) {
-      const fadeOut = clamp(1 - lr.distanceMeters / 185, 0, 1);
-      const relHouseZ = Math.max(12, 58 - lr.distanceMeters * 0.25);
-      const hp = projectZ(relHouseZ);
-      const hs = hp.scale * 1.45;
-      const hx = hp.cx + hp.roadW * 0.72;
-      const hy = hp.y;
+      const angle = Math.atan2(sy - vh / 2, sx - vw / 2);
+      const bx = clamp(sx, pad, vw - pad);
+      const by = clamp(sy, pad, vh - pad);
+      const distM = Math.max(1, Math.round(Math.hypot(p.x - focusPlayer.x, p.y - focusPlayer.y) / 14));
+      const label = `${p.name.split(' ')[0]} · ${distM}m`;
 
       ctx.save();
-      ctx.globalAlpha = fadeOut;
-      // Driveway apron
-      ctx.fillStyle = '#b45309';
-      ctx.fillRect(hx - 140 * hs, hy - 6 * hs, 160 * hs, 14 * hs);
+      ctx.translate(bx, by);
+      const badgeColor = p.id === 'p1' ? '#d97706' : '#0284c7';
 
-      // Cozy Two-Story Rumah Buku House Facade
-      ctx.fillStyle = '#5c3317';
-      drawRoundedRect(ctx, hx - 95 * hs, hy - 125 * hs, 175 * hs, 125 * hs, 6 * hs);
-      ctx.fill();
-      ctx.fillStyle = '#2d180e';
-      ctx.beginPath();
-      ctx.moveTo(hx - 110 * hs, hy - 122 * hs);
-      ctx.lineTo(hx - 7 * hs, hy - 185 * hs);
-      ctx.lineTo(hx + 95 * hs, hy - 122 * hs);
-      ctx.closePath();
-      ctx.fill();
-      // Warm glowing windows & Rumah Buku signboard
-      ctx.fillStyle = '#fde047';
-      drawRoundedRect(ctx, hx - 70 * hs, hy - 95 * hs, 36 * hs, 32 * hs, 3 * hs);
-      ctx.fill();
-      drawRoundedRect(ctx, hx + 18 * hs, hy - 95 * hs, 36 * hs, 32 * hs, 3 * hs);
-      ctx.fill();
-      ctx.fillStyle = '#1e3a2f';
-      drawRoundedRect(ctx, hx - 58 * hs, hy - 134 * hs, 100 * hs, 22 * hs, 4 * hs);
-      ctx.fill();
-      if (hs > 0.35) {
-        ctx.fillStyle = '#fef3c7';
-        ctx.font = `bold ${Math.max(9, Math.round(12 * hs))}px "Plus Jakarta Sans", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillText('DEPAN RUMAH · START', hx - 8 * hs, hy - 119 * hs);
-      }
-      ctx.restore();
-    }
+      ctx.font = `bold ${Math.round(10.5 * uiScale)}px "Plus Jakarta Sans", sans-serif`;
+      const tw = ctx.measureText(label).width;
+      const bw = tw + 22 * uiScale;
+      const bh = 22 * uiScale;
 
-    // 5. Roadside Trees, Streetlights & Mile Markers
-    const startZ = Math.floor(lr.distanceMeters / 28) * 28;
-    const roadsideObjs: Array<{relZ: number}> = [];
-    for (let z = startZ + 336; z > lr.distanceMeters + 8; z -= 28) {
-      roadsideObjs.push({relZ: z - lr.distanceMeters});
-    }
-    for (const obj of roadsideObjs) {
-      const proj = projectZ(obj.relZ);
-      const s = proj.scale;
-      if (s < 0.08 || s > 1.2) continue;
-      for (const side of [-1, 1]) {
-        const ox = proj.cx + side * proj.roadW * 0.68;
-        const oy = proj.y;
-        // Streetlight on right or both at night
-        if (side === 1 || isNight) {
-          ctx.fillStyle = '#475569';
-          ctx.fillRect(ox - 2 * s, oy - 75 * s, 4 * s, 75 * s);
-          ctx.fillStyle = isNight || isSunset ? '#fef08a' : '#cbd5e1';
-          ctx.beginPath();
-          ctx.arc(ox - side * 8 * s, oy - 74 * s, 5 * s, 0, Math.PI * 2);
-          ctx.fill();
-          if (highEffects && (isNight || isSunset)) {
-            const lg = ctx.createRadialGradient(
-              ox - side * 8 * s,
-              oy - 72 * s,
-              2,
-              ox - side * 8 * s,
-              oy - 42 * s,
-              46 * s,
-            );
-            lg.addColorStop(0, 'rgba(254, 240, 138, 0.36)');
-            lg.addColorStop(1, 'rgba(254, 240, 138, 0)');
-            ctx.fillStyle = lg;
-            ctx.beginPath();
-            ctx.arc(ox - side * 8 * s, oy - 54 * s, 46 * s, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        // Roadside Pine Trees
-        const tx = proj.cx + side * proj.roadW * 0.88;
-        ctx.fillStyle = '#451a03';
-        ctx.fillRect(tx - 4 * s, oy - 35 * s, 8 * s, 35 * s);
-        ctx.fillStyle = isNight ? '#14532d' : '#166534';
-        ctx.beginPath();
-        ctx.moveTo(tx, oy - 125 * s);
-        ctx.lineTo(tx + 34 * s, oy - 28 * s);
-        ctx.lineTo(tx - 34 * s, oy - 28 * s);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    // 6. Traffic Vehicles (depth-sorted far to near)
-    const sortedTraffic = [...lr.traffic].sort((a, b) => b.distanceZ - a.distanceZ);
-    for (const tr of sortedTraffic) {
-      const relZ = tr.distanceZ - lr.distanceMeters;
-      if (relZ < 3 || relZ > 360) continue;
-      const proj = projectZ(relZ);
-      const s = proj.scale * 1.1;
-      const tx = proj.cx + tr.laneOffset * proj.roadW * 0.44;
-      const ty = proj.y;
-
-      ctx.save();
-      ctx.translate(tx, ty);
-      ctx.scale(s, s);
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      drawRoundedRect(ctx, -46, -6, 92, 16, 6);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      drawRoundedRect(ctx, -bw / 2, -bh / 2, bw, bh, 8 * uiScale);
       ctx.fill();
-
-      const bodyH = tr.kind === 'truck' ? 56 : tr.kind === 'suv' ? 40 : 32;
-      ctx.fillStyle = tr.color;
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
-      drawRoundedRect(ctx, -42, -bodyH, 84, bodyH, 8);
-      ctx.fill();
+      ctx.strokeStyle = badgeColor;
+      ctx.lineWidth = 2 * uiScale;
       ctx.stroke();
 
-      // Rear windshield
-      ctx.fillStyle = '#0f172a';
-      drawRoundedRect(ctx, -32, -bodyH + 5, 64, bodyH * 0.36, 4);
-      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 0, 0.5 * uiScale);
 
-      // Glowing red taillights
-      ctx.fillStyle = '#ef4444';
-      drawRoundedRect(ctx, -38, -14, 16, 7, 2);
-      ctx.fill();
-      drawRoundedRect(ctx, 22, -14, 16, 7, 2);
+      // Directional arrow tip pointing outside viewport
+      const ax = Math.cos(angle) * (bw / 2 + 6 * uiScale);
+      const ay = Math.sin(angle) * (bh / 2 + 6 * uiScale);
+      ctx.translate(ax, ay);
+      ctx.rotate(angle);
+      ctx.fillStyle = badgeColor;
+      ctx.beginPath();
+      ctx.moveTo(6 * uiScale, 0);
+      ctx.lineTo(-4 * uiScale, -5 * uiScale);
+      ctx.lineTo(-4 * uiScale, 5 * uiScale);
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
 
-    // 7. Player Vehicle — Exterior Rear Chase POV (Mobil / Motor / Truck)
-    const spec = LONG_ROAD_VEHICLES[lr.vehicleKind];
-    const px = vw / 2 + lr.playerX * vw * 0.14;
-    const py = vh * 0.86 + Math.sin(timeSec * 22) * (lr.speedKmh > 40 ? 1.5 : 0);
-    const chaseScale = Math.min(vw, vh) / 480;
+    // 2. Top-Right HD Survival Co-op Radar / Minimap
+    const mapSize = Math.round(138 * uiScale);
+    const padX = Math.round(12 * uiScale);
+    const padY = Math.round(12 * uiScale);
+    const mx = vw - mapSize - padX;
+    const my = padY;
+    const centerX = mx + mapSize / 2;
+    const centerY = my + mapSize / 2;
+    const radarRange = 1500;
+    const mapScale = (mapSize * 0.45) / radarRange;
 
     ctx.save();
-    ctx.translate(px, py);
-    ctx.scale(chaseScale, chaseScale);
-    ctx.rotate(lr.steerAngle * (lr.vehicleKind === 'motor' ? 0.28 : 0.07));
 
-    // Shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.52)';
-    ctx.beginPath();
-    ctx.ellipse(0, 12, lr.vehicleKind === 'motor' ? 32 : 76, 18, 0, 0, Math.PI * 2);
+    // Backdrop card
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    drawRoundedRect(ctx, mx, my, mapSize, mapSize + 20 * uiScale, 12 * uiScale);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.24)';
+    ctx.lineWidth = 1.5 * uiScale;
+    ctx.stroke();
 
-    // Nitro Flame Cones
-    if (lr.nitroActive) {
-      const fl = 28 + Math.sin(timeSec * 45) * 10;
-      const drawFlame = (fx: number, fy: number) => {
-        const fg = ctx.createRadialGradient(fx, fy + 10, 2, fx, fy + fl * 0.6, fl);
-        fg.addColorStop(0, '#ffffff');
-        fg.addColorStop(0.35, '#38bdf8');
-        fg.addColorStop(0.75, '#2563eb');
-        fg.addColorStop(1, 'rgba(37, 99, 235, 0)');
-        ctx.fillStyle = fg;
+    // Header
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    drawRoundedRect(ctx, mx + 2 * uiScale, my + 2 * uiScale, mapSize - 4 * uiScale, 18 * uiScale, 10 * uiScale);
+    ctx.fill();
+    ctx.fillStyle = '#fde68a';
+    ctx.font = `bold ${Math.round(9 * uiScale)}px "Outfit", "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PETA SURVIVAL', mx + 8 * uiScale, my + 11 * uiScale);
+
+    // Clip to radar viewport
+    const viewY = my + 20 * uiScale;
+    const viewCenterY = viewY + mapSize / 2;
+    ctx.save();
+    drawRoundedRect(ctx, mx + 3 * uiScale, viewY, mapSize - 6 * uiScale, mapSize - 3 * uiScale, 9 * uiScale);
+    ctx.clip();
+
+    ctx.fillStyle = 'rgba(22, 46, 26, 0.85)';
+    ctx.fillRect(mx, viewY, mapSize, mapSize);
+
+    // Highway grid lines on radar
+    const minCx = Math.floor((focusPlayer.x - radarRange) / SURVIVAL_CHUNK_SIZE);
+    const maxCx = Math.ceil((focusPlayer.x + radarRange) / SURVIVAL_CHUNK_SIZE);
+    const minCy = Math.floor((focusPlayer.y - radarRange) / SURVIVAL_CHUNK_SIZE);
+    const maxCy = Math.ceil((focusPlayer.y + radarRange) / SURVIVAL_CHUNK_SIZE);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = Math.max(1.5, 2.5 * uiScale);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      if (Math.abs(cx) % 4 !== 0) continue;
+      const roadX = (cx + 0.5) * SURVIVAL_CHUNK_SIZE;
+      const rx = centerX + (roadX - focusPlayer.x) * mapScale;
+      ctx.beginPath();
+      ctx.moveTo(rx, viewY);
+      ctx.lineTo(rx, viewY + mapSize);
+      ctx.stroke();
+    }
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      if (Math.abs(cy) % 4 !== 0) continue;
+      const roadY = (cy + 0.5) * SURVIVAL_CHUNK_SIZE;
+      const ry = viewCenterY + (roadY - focusPlayer.y) * mapScale;
+      ctx.beginPath();
+      ctx.moveTo(mx, ry);
+      ctx.lineTo(mx + mapSize, ry);
+      ctx.stroke();
+    }
+
+    // Concentric radar rings
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.lineWidth = 1;
+    for (const frac of [0.45, 0.9]) {
+      ctx.beginPath();
+      ctx.arc(centerX, viewCenterY, mapSize * 0.45 * frac, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Loot nodes, Shelter, Stove
+    for (const node of surv.nodes) {
+      const dx = (node.x - focusPlayer.x) * mapScale;
+      const dy = (node.y - focusPlayer.y) * mapScale;
+      if (Math.abs(dx) > mapSize * 0.52 || Math.abs(dy) > mapSize * 0.52) continue;
+      if (node.kind === 'shelter') {
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(centerX + dx - 3.5 * uiScale, viewCenterY + dy - 3.5 * uiScale, 7 * uiScale, 7 * uiScale);
+      } else if (node.kind === 'stove') {
+        ctx.fillStyle = '#fb923c';
         ctx.beginPath();
-        ctx.arc(fx, fy + 14, fl * 0.55, 0, Math.PI * 2);
+        ctx.arc(centerX + dx, viewCenterY + dy, 3.2 * uiScale, 0, Math.PI * 2);
         ctx.fill();
-      };
-      if (lr.vehicleKind === 'motor') {
-        drawFlame(0, 6);
-      } else {
-        drawFlame(-34, 6);
-        drawFlame(34, 6);
+      } else if (node.cooldown <= 0) {
+        ctx.fillStyle = node.kind === 'fridge' ? '#38bdf8' : node.kind === 'crate' ? '#fbbf24' : '#86efac';
+        ctx.beginPath();
+        ctx.arc(centerX + dx, viewCenterY + dy, 2 * uiScale, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
-    if (lr.vehicleKind === 'motor') {
-      // Sport Motorcycle + Leaning Rider Rear View
-      ctx.fillStyle = '#09090b';
-      drawRoundedRect(ctx, -11, -18, 22, 34, 8);
-      ctx.fill();
-      ctx.fillStyle = spec.bodyColor;
-      ctx.strokeStyle = '#18181b';
-      ctx.lineWidth = 2.5;
-      drawRoundedRect(ctx, -20, -44, 40, 32, 10);
-      ctx.fill();
-      ctx.stroke();
-      // Taillight
-      ctx.fillStyle = '#ef4444';
-      drawRoundedRect(ctx, -10, -24, 20, 6, 3);
-      ctx.fill();
-      // Rider Jacket & Helmet
-      ctx.fillStyle = '#1e293b';
-      drawRoundedRect(ctx, -22, -74, 44, 34, 12);
-      ctx.fill();
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.arc(0, -84, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = spec.bodyColor;
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    } else if (lr.vehicleKind === 'truck') {
-      // Heavy Pickup / Semi Truck Rear View
-      ctx.fillStyle = '#09090b';
-      drawRoundedRect(ctx, -72, -16, 22, 30, 5);
-      ctx.fill();
-      drawRoundedRect(ctx, 50, -16, 22, 30, 5);
-      ctx.fill();
-
-      // Cargo Bed & Cab
-      const truckGrad = ctx.createLinearGradient(0, -82, 0, 8);
-      truckGrad.addColorStop(0, '#3b82f6');
-      truckGrad.addColorStop(1, '#1e3a8a');
-      ctx.fillStyle = truckGrad;
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 3;
-      drawRoundedRect(ctx, -64, -52, 128, 56, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      // Tall Cab Roof & Clearance Lights
-      drawRoundedRect(ctx, -52, -88, 104, 40, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      drawRoundedRect(ctx, -42, -80, 84, 22, 4);
-      ctx.fill();
+    // Survival Car Marker
+    {
+      const cdx = (surv.car.x - focusPlayer.x) * mapScale;
+      const cdy = (surv.car.y - focusPlayer.y) * mapScale;
+      const maxR = mapSize * 0.44;
+      const cdist = Math.hypot(cdx, cdy);
+      const clampedScale = cdist > maxR ? maxR / cdist : 1;
+      const cx = centerX + cdx * clampedScale;
+      const cy = viewCenterY + cdy * clampedScale;
       ctx.fillStyle = '#f59e0b';
-      for (const lx of [-24, 0, 24]) {
-        ctx.beginPath();
-        ctx.arc(lx, -85, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Tailgate & Taillights
-      ctx.fillStyle = '#ef4444';
-      drawRoundedRect(ctx, -58, -32, 14, 18, 3);
-      ctx.fill();
-      drawRoundedRect(ctx, 44, -32, 14, 18, 3);
-      ctx.fill();
-    } else {
-      // Sport Coupe ("Mobil") — Most Wanted Style Wide Rear!
-      ctx.fillStyle = '#09090b';
-      drawRoundedRect(ctx, -68, -14, 20, 28, 5);
-      ctx.fill();
-      drawRoundedRect(ctx, 48, -14, 20, 28, 5);
-      ctx.fill();
-
-      // Wide sculpted rear body
-      const carGrad = ctx.createLinearGradient(0, -64, 0, 10);
-      carGrad.addColorStop(0, '#f59e0b');
-      carGrad.addColorStop(0.5, '#d97706');
-      carGrad.addColorStop(1, '#78350f');
-      ctx.fillStyle = carGrad;
-      ctx.strokeStyle = '#1c120d';
-      ctx.lineWidth = 2.8;
-      drawRoundedRect(ctx, -64, -40, 128, 44, 12);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      drawRoundedRect(ctx, cx - 3.5 * uiScale, cy - 2.5 * uiScale, 7 * uiScale, 5 * uiScale, 1.5);
       ctx.fill();
       ctx.stroke();
+    }
 
-      // Fastback Cabin & Glass
-      ctx.fillStyle = '#1e293b';
+    // Zombie blips
+    ctx.fillStyle = '#ef4444';
+    for (const z of surv.zombies) {
+      const zdx = (z.x - focusPlayer.x) * mapScale;
+      const zdy = (z.y - focusPlayer.y) * mapScale;
+      if (Math.hypot(zdx, zdy) > mapSize * 0.48) continue;
       ctx.beginPath();
-      ctx.moveTo(-48, -38);
-      ctx.lineTo(-34, -68);
-      ctx.lineTo(34, -68);
-      ctx.lineTo(48, -38);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
-      ctx.beginPath();
-      ctx.moveTo(-36, -42);
-      ctx.lineTo(-27, -62);
-      ctx.lineTo(27, -62);
-      ctx.lineTo(36, -42);
-      ctx.closePath();
-      ctx.fill();
-
-      // GT Rear Spoiler
-      ctx.fillStyle = '#18181b';
-      drawRoundedRect(ctx, -58, -48, 116, 6, 3);
-      ctx.fill();
-
-      // Aggressive Red Tail Light Bars
-      ctx.fillStyle = '#ef4444';
-      drawRoundedRect(ctx, -56, -28, 28, 9, 3);
-      ctx.fill();
-      drawRoundedRect(ctx, 28, -28, 28, 9, 3);
-      ctx.fill();
-      ctx.fillStyle = '#fecaca';
-      ctx.fillRect(-52, -25, 18, 3);
-      ctx.fillRect(34, -25, 18, 3);
-
-      // License Plate & Twin Exhausts
-      ctx.fillStyle = '#fef3c7';
-      drawRoundedRect(ctx, -16, -24, 32, 12, 2);
-      ctx.fill();
-      ctx.fillStyle = '#94a3b8';
-      ctx.beginPath();
-      ctx.arc(-34, 4, 5, 0, Math.PI * 2);
-      ctx.arc(34, 4, 5, 0, Math.PI * 2);
+      ctx.arc(centerX + zdx, viewCenterY + zdy, 2.3 * uiScale, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Both Players (P1 & P2) with clamping if partner is far away!
+    const pulse = 1 + Math.sin(timeSec * 5) * 0.25;
+    for (const p of snapshot.players) {
+      const pdx = (p.x - focusPlayer.x) * mapScale;
+      const pdy = (p.y - focusPlayer.y) * mapScale;
+      const maxR = mapSize * 0.43;
+      const pdist = Math.hypot(pdx, pdy);
+      const isClamped = pdist > maxR;
+      const scaleOut = isClamped ? maxR / pdist : 1;
+      const px = centerX + pdx * scaleOut;
+      const py = viewCenterY + pdy * scaleOut;
+      const dotColor = p.id === 'p1' ? '#fbbf24' : '#38bdf8';
+
+      // Outer pulse ring
+      ctx.strokeStyle = dotColor;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.5 * uiScale;
+      ctx.beginPath();
+      ctx.arc(px, py, 6.2 * pulse * uiScale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Player dot
+      ctx.fillStyle = dotColor;
+      ctx.beginPath();
+      ctx.arc(px, py, 3.8 * uiScale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2 * uiScale;
+      ctx.stroke();
+
+      // Label ("P1" / "P2")
+      ctx.font = `bold ${Math.round(8.5 * uiScale)}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.id.toUpperCase(), px, py - 8 * uiScale);
+    }
+
     ctx.restore();
 
-    // 8. Speed Blur Lines & Weather Rain
-    if (lr.speedKmh > 165 || lr.nitroActive) {
-      const intensity = lr.nitroActive ? 0.45 : clamp((lr.speedKmh - 165) / 100, 0, 0.35);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${intensity})`;
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 16; i++) {
-        const ang = (Math.PI * 2 * i) / 16 + ((timeSec * 3) % 0.4);
-        const r1 = Math.min(vw, vh) * 0.34;
-        const r2 = Math.max(vw, vh) * 0.65;
-        ctx.beginPath();
-        ctx.moveTo(vw / 2 + Math.cos(ang) * r1, vh / 2 + Math.sin(ang) * r1);
-        ctx.lineTo(vw / 2 + Math.cos(ang) * r2, vh / 2 + Math.sin(ang) * r2);
-        ctx.stroke();
-      }
+    // Co-op Distance Readout in top-right of radar header
+    if (snapshot.players.length > 1) {
+      const p1 = snapshot.players[0];
+      const p2 = snapshot.players[1];
+      const dMeters = Math.round(Math.hypot(p1.x - p2.x, p1.y - p2.y) / 14);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = `bold ${Math.round(8.5 * uiScale)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${dMeters}m`, mx + mapSize - 7 * uiScale, my + 11 * uiScale);
     }
 
-    if (lr.weather === 'HUJAN' || lr.weather === 'BADAI') {
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      for (let i = 0; i < 75; i++) {
-        const rx = ((i * 113 + timeSec * 420) % vw);
-        const ry = ((i * 179 + timeSec * 780) % vh);
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 8, ry + 20);
-      }
-      ctx.stroke();
-    }
-
-    if (lr.hitFlash > 0) {
-      ctx.fillStyle = `rgba(220, 38, 38, ${lr.hitFlash * 0.32})`;
-      ctx.fillRect(0, 0, vw, vh);
-    }
-
-    // Screen-space Floating Feedbacks
-    const now = Date.now();
-    for (const fb of snapshot.feedbacks) {
-      const age = (now - fb.createdAt) / 1000;
-      const progress = Math.min(1, age / 1.1);
-      const fx = (fb.x / BOARD_WIDTH) * vw;
-      const fy = (fb.y / BOARD_HEIGHT) * vh - progress * 28;
-      ctx.globalAlpha = Math.max(0, 1 - Math.max(0, progress - 0.55) / 0.45);
-      this.drawTagBox(
-        ctx,
-        fx,
-        fy,
-        fb.text,
-        fb.tone === 'positive' ? '#065f46' : fb.tone === 'danger' ? '#991b1b' : '#d97706',
-        '#ffffff',
-      );
-      ctx.globalAlpha = 1;
-    }
+    ctx.restore();
   }
 
   private drawTagBox(

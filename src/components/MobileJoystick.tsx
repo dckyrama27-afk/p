@@ -68,15 +68,15 @@ export function MobileJoystick({
           resetStick();
         }}
         onPointerCancel={resetStick}
-        aria-label="Joystick Gerak Pustakawan"
-        className="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 z-40 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-stone-950/45 border-2 border-amber-300/65 backdrop-blur-[1px] flex items-center justify-center touch-none select-none shadow-lg"
+        aria-label="Joystick Gerak Karakter"
+        className="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 z-40 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-stone-950/55 border border-amber-200/45 backdrop-blur-md flex items-center justify-center touch-none select-none shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
       >
-        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-amber-200/30 pointer-events-none" />
+        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-amber-200/25 bg-white/5 pointer-events-none" />
         <div
           style={{
             transform: `translate(${knob.x}px, ${knob.y}px)`,
           }}
-          className="absolute w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-amber-400 border-2 border-[#1c120d] shadow-md pointer-events-none"
+          className="absolute w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 border border-amber-100/80 shadow-[0_4px_12px_rgba(0,0,0,0.45)] pointer-events-none"
         />
       </div>
 
@@ -88,10 +88,10 @@ export function MobileJoystick({
           onInteract();
         }}
         aria-label="Aksi Cepat"
-        className="absolute bottom-3.5 right-3 sm:bottom-6 sm:right-5 z-40 w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#1e3a2f]/90 active:scale-95 border-2 border-amber-300 text-amber-100 shadow-lg flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer"
+        className="absolute bottom-3.5 right-3 sm:bottom-6 sm:right-5 z-40 w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-[#1e3a2f]/90 hover:bg-[#234739] active:scale-95 backdrop-blur-md border border-amber-300/75 text-amber-100 shadow-[0_8px_24px_rgba(0,0,0,0.42)] flex flex-col items-center justify-center gap-0.5 touch-none select-none cursor-pointer transition-transform"
       >
         <Hand className="w-5 h-5 sm:w-6 sm:h-6" />
-        <span className="text-[10px] sm:text-[11px] font-bold">Aksi</span>
+        <span className="text-[10px] sm:text-[11px] font-bold tracking-wide">Aksi</span>
       </button>
     </>
   );

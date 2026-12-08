@@ -1,17 +1,14 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import QRCode from 'qrcode';
 import {
-  Bike,
   BookOpen,
   Camera,
-  Car,
   Check,
+  Compass,
   Copy,
   Download,
-  Gauge,
   QrCode,
-  Trees,
-  Truck,
+  Trophy,
   Users,
   UtensilsCrossed,
   X,
@@ -19,17 +16,18 @@ import {
 import {
   CHARACTER_PROFILES,
   DIFFICULTY_CONFIG,
-  LONG_ROAD_VEHICLES,
+  ROOM_ORDER,
   ROOM_PROFILES,
+  SPORTS_PROFILES,
 } from '../game/constants';
 import type {TransportMode} from '../game/multiplayerClient';
 import type {
   CharacterId,
   Difficulty,
   GameRoomId,
-  LongRoadVehicleKind,
   PlayerSlotId,
   RoomLobbyState,
+  SportDiscipline,
 } from '../game/types';
 import {CharacterPreview} from './CharacterPreview';
 
@@ -44,17 +42,24 @@ interface CoopBarcodeModalProps {
   preferredRoom: GameRoomId;
   preferredCharacter: CharacterId;
   preferredDifficulty: Difficulty;
-  preferredVehicle: LongRoadVehicleKind;
+  preferredSport: SportDiscipline;
   onCreateRoom: () => Promise<void> | void;
   onJoinRoom: (code: string) => Promise<void> | void;
   onUpdateLobbyConfig: (cfg: {
     gameRoom?: GameRoomId;
     difficulty?: Difficulty;
     characterId?: CharacterId;
-    longRoadVehicle?: LongRoadVehicleKind;
+    sportDiscipline?: SportDiscipline;
   }) => void;
   onStartCoop: () => void;
   onClose: () => void;
+}
+
+function getLobbyRoomIcon(rid: GameRoomId) {
+  if (rid === 'rumah_masak') return UtensilsCrossed;
+  if (rid === 'survival') return Compass;
+  if (rid === 'sports') return Trophy;
+  return BookOpen;
 }
 
 function SyncQrSvg({value}: {value: string}) {
@@ -140,7 +145,7 @@ export function CoopBarcodeModal({
   preferredRoom,
   preferredCharacter,
   preferredDifficulty,
-  preferredVehicle,
+  preferredSport,
   onCreateRoom,
   onJoinRoom,
   onUpdateLobbyConfig,
@@ -364,8 +369,8 @@ export function CoopBarcodeModal({
                 </div>
                 <div className="text-xs text-stone-600">
                   {ROOM_PROFILES[preferredRoom].roomNumber}: {ROOM_PROFILES[preferredRoom].name} ·{' '}
-                  {preferredRoom === 'long_road'
-                    ? LONG_ROAD_VEHICLES[preferredVehicle].name
+                  {preferredRoom === 'sports'
+                    ? SPORTS_PROFILES[preferredSport].name
                     : DIFFICULTY_CONFIG[preferredDifficulty].label}
                 </div>
               </div>
@@ -592,61 +597,50 @@ export function CoopBarcodeModal({
                 {/* Room Selector (Host) - Symbol & Name Only */}
                 <div className="pt-1 space-y-1.5">
                   <div className="text-xs font-bold text-stone-600">Ruangan Mini Game</div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    {(['rumah_buku', 'rumah_masak', 'outdoor', 'long_road'] as GameRoomId[]).map(
-                      (rid) => {
-                        const active = lobby.gameRoom === rid;
-                        const prof = ROOM_PROFILES[rid];
-                        const Icon =
-                          rid === 'rumah_masak'
-                            ? UtensilsCrossed
-                            : rid === 'outdoor'
-                              ? Trees
-                              : rid === 'long_road'
-                                ? Gauge
-                                : BookOpen;
-                        return (
-                          <button
-                            key={rid}
-                            type="button"
-                            disabled={playerSlot !== 'p1'}
-                            onClick={() => onUpdateLobbyConfig({gameRoom: rid})}
-                            className={`py-1.5 px-2 rounded text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-default ${
-                              active
-                                ? 'bg-[#1e3a2f] text-white border-[#1e3a2f]'
-                                : 'bg-white text-stone-700 border-stone-300'
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">{prof.name}</span>
-                          </button>
-                        );
-                      },
-                    )}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {ROOM_ORDER.map((rid) => {
+                      const active = lobby.gameRoom === rid;
+                      const prof = ROOM_PROFILES[rid];
+                      const Icon = getLobbyRoomIcon(rid);
+                      return (
+                        <button
+                          key={rid}
+                          type="button"
+                          disabled={playerSlot !== 'p1'}
+                          onClick={() => onUpdateLobbyConfig({gameRoom: rid})}
+                          className={`py-1.5 px-2 rounded text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-default ${
+                            active
+                              ? 'bg-[#1e3a2f] text-white border-[#1e3a2f]'
+                              : 'bg-white text-stone-700 border-stone-300'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{prof.name}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {lobby.gameRoom === 'long_road' && (
+                {lobby.gameRoom === 'sports' && (
                   <div className="pt-1 space-y-1.5">
-                    <div className="text-xs font-bold text-stone-600">Kendaraan Long Road</div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['mobil', 'motor', 'truck'] as LongRoadVehicleKind[]).map((vk) => {
-                        const active = (lobby.longRoadVehicle ?? 'mobil') === vk;
-                        const VIcon = vk === 'motor' ? Bike : vk === 'truck' ? Truck : Car;
+                    <div className="text-xs font-bold text-stone-600">Cabang Olahraga</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(['badminton', 'padel'] as SportDiscipline[]).map((sp) => {
+                        const active = (lobby.sportDiscipline ?? 'badminton') === sp;
                         return (
                           <button
-                            key={vk}
+                            key={sp}
                             type="button"
                             disabled={playerSlot !== 'p1'}
-                            onClick={() => onUpdateLobbyConfig({longRoadVehicle: vk})}
-                            className={`py-1.5 px-2 rounded text-xs font-bold border flex items-center justify-center gap-1 cursor-pointer disabled:cursor-default ${
+                            onClick={() => onUpdateLobbyConfig({sportDiscipline: sp})}
+                            className={`py-1.5 px-2 rounded text-xs font-bold border cursor-pointer disabled:cursor-default ${
                               active
-                                ? 'bg-[#1c1917] text-amber-300 border-[#1c1917]'
+                                ? 'bg-[#0369a1] text-white border-[#0369a1]'
                                 : 'bg-white text-stone-700 border-stone-300'
                             }`}
                           >
-                            <VIcon className="w-3.5 h-3.5 shrink-0" />
-                            <span>{LONG_ROAD_VEHICLES[vk].name.split(' ')[0]}</span>
+                            {SPORTS_PROFILES[sp].name}
                           </button>
                         );
                       })}
@@ -655,29 +649,31 @@ export function CoopBarcodeModal({
                 )}
 
                 {/* Difficulty Selector (Host) */}
-                <div className="pt-1 space-y-1.5">
-                  <div className="text-xs font-bold text-stone-600">Tempo Shift</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['santai', 'normal', 'sibuk'] as Difficulty[]).map((d) => {
-                      const active = lobby.difficulty === d;
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          disabled={playerSlot !== 'p1'}
-                          onClick={() => onUpdateLobbyConfig({difficulty: d})}
-                          className={`py-1.5 px-2 rounded text-xs font-bold border cursor-pointer disabled:cursor-default ${
-                            active
-                              ? 'bg-[#1e3a2f] text-white border-[#1e3a2f]'
-                              : 'bg-white text-stone-700 border-stone-300'
-                          }`}
-                        >
-                          {DIFFICULTY_CONFIG[d].label.replace('Shift ', '')}
-                        </button>
-                      );
-                    })}
+                {lobby.gameRoom !== 'sports' && (
+                  <div className="pt-1 space-y-1.5">
+                    <div className="text-xs font-bold text-stone-600">Tempo Shift</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['santai', 'normal', 'sibuk'] as Difficulty[]).map((d) => {
+                        const active = lobby.difficulty === d;
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            disabled={playerSlot !== 'p1'}
+                            onClick={() => onUpdateLobbyConfig({difficulty: d})}
+                            className={`py-1.5 px-2 rounded text-xs font-bold border cursor-pointer disabled:cursor-default ${
+                              active
+                                ? 'bg-[#1e3a2f] text-white border-[#1e3a2f]'
+                                : 'bg-white text-stone-700 border-stone-300'
+                            }`}
+                          >
+                            {DIFFICULTY_CONFIG[d].label.replace('Shift ', '')}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               <button

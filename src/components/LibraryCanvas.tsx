@@ -17,7 +17,8 @@ interface LibraryCanvasProps {
   onCustomerClick: (customerId?: string) => void;
   onMessClick: (messId: string) => void;
   onVisitorClick: (visitorId: string) => void;
-  onOutdoorNodeClick: (nodeId: string) => void;
+  onDroppedItemClick: (droppedId: string) => void;
+  onSurvivalNodeClick: (nodeId: string) => void;
   onAnalogMove: (vx: number, vy: number) => void;
   onInteractNearest: () => void;
 }
@@ -34,7 +35,8 @@ export function LibraryCanvas({
   onCustomerClick,
   onMessClick,
   onVisitorClick,
-  onOutdoorNodeClick,
+  onDroppedItemClick,
+  onSurvivalNodeClick,
   onAnalogMove,
   onInteractNearest,
 }: LibraryCanvasProps) {
@@ -47,28 +49,20 @@ export function LibraryCanvas({
   highEffectsRef.current = highEffects;
   mySlotRef.current = mySlot;
 
-  // Dynamically match backing canvas size to mobile fullscreen container aspect ratio
+  // Dynamically match HiDPI Retina backing canvas size on both Desktop and Mobile
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
     const syncSize = () => {
-      if (!isMobileDevice) {
-        if (canvas.width !== BOARD_WIDTH || canvas.height !== BOARD_HEIGHT) {
-          canvas.width = BOARD_WIDTH;
-          canvas.height = BOARD_HEIGHT;
-        }
-        return;
-      }
-
       const w = container.clientWidth;
       const h = container.clientHeight;
       if (w <= 0 || h <= 0) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const targetW = Math.max(480, Math.min(1440, Math.round(w * dpr)));
-      const targetH = Math.max(320, Math.min(960, Math.round(h * dpr)));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const targetW = Math.max(640, Math.min(2560, Math.round(w * dpr)));
+      const targetH = Math.max(400, Math.min(1600, Math.round(h * dpr)));
 
       if (Math.abs(canvas.width - targetW) > 2 || Math.abs(canvas.height - targetH) > 2) {
         canvas.width = targetW;
@@ -159,8 +153,9 @@ export function LibraryCanvas({
     if (hit.kind === 'visitor') onVisitorClick(hit.id);
     else if (hit.kind === 'customer') onCustomerClick(hit.id);
     else if (hit.kind === 'mess') onMessClick(hit.id);
+    else if (hit.kind === 'droppedItem') onDroppedItemClick(hit.id);
     else if (hit.kind === 'shelf') onShelfClick(hit.id);
-    else if (hit.kind === 'outdoorNode') onOutdoorNodeClick(hit.id);
+    else if (hit.kind === 'survivalNode') onSurvivalNodeClick(hit.id);
     else onFloorClick(hit.x, hit.y);
   };
 
@@ -177,7 +172,7 @@ export function LibraryCanvas({
         className={
           isMobileDevice
             ? 'relative w-full h-full bg-[#2a1911] overflow-hidden'
-            : 'relative w-full aspect-[1000/620] max-h-[calc(100%-8px)] rounded-xl border-4 border-[#2e1c14] bg-[#2e1c14] shadow-[0_10px_0_rgba(28,18,12,0.35)] overflow-hidden'
+            : 'relative w-full aspect-[1000/620] max-h-[calc(100%-8px)] rounded-2xl border-2 border-[#2e1c14]/75 bg-[#2e1c14] shadow-[0_18px_38px_-10px_rgba(28,18,12,0.42)] overflow-hidden'
         }
       >
         <canvas

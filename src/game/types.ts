@@ -1,6 +1,6 @@
 export type GamePhase = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'SHIFT_SUMMARY' | 'GAME_OVER';
 
-export type GameRoomId = 'rumah_buku' | 'rumah_masak' | 'outdoor' | 'long_road';
+export type GameRoomId = 'rumah_buku' | 'rumah_masak' | 'survival' | 'sports';
 
 export type GameMode = 'solo' | 'local_coop' | 'online_coop';
 
@@ -12,30 +12,33 @@ export type PlayerSlotId = 'p1' | 'p2';
 
 export type BookGenreId = 'sejarah' | 'sains' | 'sastra' | 'misteri' | 'seni' | 'langka';
 export type KitchenStationId = 'grill' | 'wok' | 'oven' | 'bar' | 'salad' | 'kombo';
-export type OutdoorStationId = 'danau' | 'hutan' | 'semak' | 'api_unggun' | 'bushcraft' | 'kemah';
-export type GenreId = BookGenreId | KitchenStationId | OutdoorStationId;
+export type GenreId = BookGenreId | KitchenStationId;
 
 export type DayPhase = 'PAGI' | 'SIANG' | 'SORE' | 'MALAM';
 
 export type WeatherType = 'CERAH' | 'BERAWAN' | 'HUJAN' | 'KABUT' | 'BADAI';
 
-export type OutdoorMaterialId = 'kayu' | 'batu' | 'besi' | 'herba' | 'tali';
+export type SurvivalIngredientId = 'beras' | 'daging' | 'sayur' | 'air' | 'buah';
 
-export type WeaponId =
-  | 'tangan'
-  | 'pentungan_kayu'
-  | 'tombak_batu'
-  | 'kapak_rimba'
-  | 'pedang_besi'
-  | 'busur_panah';
+export type SurvivalMealId = 'nasi_goreng' | 'sup_daging' | 'sate_bakar' | 'jus_segar';
 
-export type LongRoadVehicleKind = 'mobil' | 'motor' | 'truck';
+export type SurvivalLootKind = 'crate' | 'fridge' | 'bush' | 'stove' | 'shelter';
+
+export type SportDiscipline = 'badminton' | 'padel';
 
 export interface BookCatalogItem {
   id: string;
   title: string;
   genre: GenreId;
   price: number;
+}
+
+export interface DroppedItem {
+  id: string;
+  item: BookCatalogItem;
+  x: number;
+  y: number;
+  color: string;
 }
 
 export interface ShelfDef {
@@ -121,20 +124,10 @@ export interface MessPile {
   age: number;
 }
 
-export type OutdoorNodeKind =
-  | 'fishing_spot'
-  | 'forage_wood'
-  | 'forage_stone'
-  | 'forage_iron'
-  | 'forage_herb'
-  | 'campfire'
-  | 'bushcraft_bench'
-  | 'picnic_table'
-  | 'tent_base';
-
-export interface OutdoorNode {
+export interface SurvivalLootNode {
   id: string;
-  kind: OutdoorNodeKind;
+  chunkKey: string;
+  kind: SurvivalLootKind;
   label: string;
   x: number;
   y: number;
@@ -144,20 +137,7 @@ export interface OutdoorNode {
   maxCooldown: number;
 }
 
-export interface OutdoorWildlife {
-  id: string;
-  species: 'rabbit' | 'deer' | 'duck';
-  name: string;
-  x: number;
-  y: number;
-  targetX: number;
-  targetY: number;
-  facing: 'left' | 'right';
-  state: 'ROAMING' | 'HUNTED';
-  timer: number;
-}
-
-export interface OutdoorZombie {
+export interface SurvivalZombie {
   id: string;
   kind: 'walker' | 'runner' | 'brute';
   name: string;
@@ -172,7 +152,7 @@ export interface OutdoorZombie {
   hitFlash: number;
 }
 
-export interface OutdoorCarState {
+export interface SurvivalCarState {
   x: number;
   y: number;
   angle: number;
@@ -181,67 +161,50 @@ export interface OutdoorCarState {
   color: string;
 }
 
-export interface OutdoorCampState {
-  campfireLevel: number;
-  tentBuilt: boolean;
-  dockUpgraded: boolean;
-  lanternsLit: boolean;
-  baseHp: number;
-  baseMaxHp: number;
-  fishCaught: number;
-  gameHunted: number;
-  mealsCooked: number;
-  craftsDone: number;
-  zombiesDefeated: number;
-  wave: number;
-  activeQuestLabel: string;
-  activeQuestTarget: number;
-  activeQuestProgress: number;
-  activeQuestKind: 'fish' | 'hunt' | 'cook' | 'craft' | 'picnic' | 'zombie';
-}
-
-export interface OutdoorWorldState {
-  nodes: OutdoorNode[];
-  wildlife: OutdoorWildlife[];
-  zombies: OutdoorZombie[];
-  car: OutdoorCarState;
+export interface SurvivalWorldState {
+  nodes: SurvivalLootNode[];
+  consumedChunks: Record<string, number>;
+  zombies: SurvivalZombie[];
+  car: SurvivalCarState;
   weather: WeatherType;
   weatherTimer: number;
   weatherIntensity: number;
   lightningFlash: number;
   zombieSpawnTimer: number;
-  materials: Record<OutdoorMaterialId, number>;
-  unlockedWeapons: WeaponId[];
-  camp: OutdoorCampState;
+  ingredients: Record<SurvivalIngredientId, number>;
+  cookedMeals: Record<SurvivalMealId, number>;
+  wave: number;
+  zombiesDefeated: number;
+  lootedCount: number;
+  mealsCooked: number;
+  mealsEaten: number;
 }
 
-export interface LongRoadTrafficCar {
-  id: string;
-  kind: 'sedan' | 'suv' | 'truck' | 'taxi';
-  laneOffset: number; // -0.82..0.82
-  distanceZ: number; // meters along road
-  speedKmh: number;
-  color: string;
-  passed: boolean;
-}
-
-export interface LongRoadState {
-  vehicleKind: LongRoadVehicleKind;
-  playerX: number; // -1..1 across highway
-  steerAngle: number; // visual roll/steer
-  distanceMeters: number;
-  speedKmh: number;
-  maxSpeedKmh: number;
-  nitro: number; // 0..100
-  nitroActive: boolean;
-  trackCurve: number; // current signed curvature
-  trackHill: number; // current pitch/hill factor
-  biome: 'Depan Rumah' | 'Kota Pesisir' | 'Jalan Hutan' | 'Tol Malam' | 'Jembatan Senja';
-  nearMissCount: number;
-  weather: WeatherType;
-  weatherTimer: number;
-  traffic: LongRoadTrafficCar[];
-  hitFlash: number;
+export interface SportsState {
+  discipline: SportDiscipline;
+  p1X: number;
+  p1Y: number;
+  p2X: number;
+  p2Y: number;
+  p1SwingTimer: number;
+  p2SwingTimer: number;
+  ballX: number;
+  ballY: number;
+  ballZ: number;
+  ballVx: number;
+  ballVy: number;
+  ballVz: number;
+  bouncesOnSide: number;
+  p1Score: number;
+  p2Score: number;
+  targetScore: number;
+  servingSide: 'p1' | 'p2';
+  lastHitter: 'p1' | 'p2' | null;
+  rallyCount: number;
+  wallFlashTimer: number;
+  statusBanner: string | null;
+  matchWinner: 'p1' | 'p2' | null;
+  pointCooldown: number;
 }
 
 export type LibrarianActionType =
@@ -252,13 +215,10 @@ export type LibrarianActionType =
   | 'SCOLD_READER'
   | 'CATCH_THIEF'
   | 'GREET_VISITOR'
-  | 'FISH'
-  | 'HUNT'
-  | 'FORAGE'
-  | 'COOK_CAMPFIRE'
-  | 'BUSHCRAFT'
-  | 'SHARE_MEAL'
-  | 'ENTER_BASE';
+  | 'PICKUP_DROPPED'
+  | 'LOOT_SURVIVAL'
+  | 'COOK_SURVIVAL'
+  | 'REST_SHELTER';
 
 export interface LibrarianTask {
   type: Exclude<LibrarianActionType, 'IDLE'>;
@@ -285,7 +245,6 @@ export interface LibrarianState {
   speechTimer: number;
   hp: number;
   maxHp: number;
-  equippedWeapon: WeaponId;
   attackCooldown: number;
   attackAnimTimer: number;
   insideBase: boolean;
@@ -327,7 +286,7 @@ export interface GameSnapshot {
   shift: number;
   timeRemaining: number;
   shiftDuration: number;
-  dayProgress: number; // 0..1 (0 = 08:00 Pagi, 1 = 22:00 Malam)
+  dayProgress: number; // 0..1
   dayPhase: DayPhase;
   clockLabel: string; // e.g. "14:20"
   score: number;
@@ -343,8 +302,9 @@ export interface GameSnapshot {
   customers: Customer[];
   visitors: Visitor[];
   messPiles: MessPile[];
-  outdoor?: OutdoorWorldState;
-  longRoad?: LongRoadState;
+  droppedItems: DroppedItem[];
+  survival?: SurvivalWorldState;
+  sports?: SportsState;
   feedbacks: FloatingFeedback[];
   particleBursts: ParticleBurst[];
   stats: ShiftStats;
@@ -356,7 +316,7 @@ export interface RoomLobbyState {
   roomCode: string;
   gameRoom: GameRoomId;
   difficulty: Difficulty;
-  longRoadVehicle?: LongRoadVehicleKind;
+  sportDiscipline?: SportDiscipline;
   p1Connected: boolean;
   p2Connected: boolean;
   p1Character: CharacterId;
@@ -378,7 +338,7 @@ export interface GameSettings {
   musicEnabled: boolean;
   highEffects: boolean;
   preferredCharacter: CharacterId;
-  preferredVehicle: LongRoadVehicleKind;
+  preferredSport: SportDiscipline;
   joystickMode: 'auto' | 'always' | 'off';
   autoLandscapeMobile: boolean;
 }
